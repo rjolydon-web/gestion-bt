@@ -379,6 +379,8 @@ function vSaisie(){
   const tD=ps.reduce((s,p)=>s+p.lignes.reduce((a,l)=>a+(+l.debit||0),0),0);
   return head(`Journal ${j.c} – ${j.l}`,"Une pièce par justificatif (facture, chèque, relevé). L'application refuse une pièce déséquilibrée et exige la ligne du PTA sur les charges et les immobilisations.",
      (canWrite()?`<button class="btn pri" id="newp">Nouvelle pièce</button>`:"")+(()=>{const nb=ps.filter(p=>p.statut!=="Validée").length;return nb&&can("valider")?`<button class="btn" id="jr_valall">Valider les pièces du brouillard (${nb})</button>`:"";})()+(S.isOwner?`<button class="btn" id="jn_new">Nouveau journal</button>`:""))+
+  (()=>{const nI=allPieces().filter(p=>p.statut!=="Validée"&&pieceInc(p).length).length;const tg=S.isOwner?` <button class="btn sm" id="sj_strict">${saisieSouple()?"Rétablir le blocage":"Passer en saisie d'urgence"}</button>`:"";
+    return saisieSouple()?`<div class="msg warn" style="margin-bottom:12px"><b>Saisie d'urgence :</b> la ligne du PTA et la section analytique sont facultatives à l'enregistrement. Les pièces concernées sont marquées « À compléter »${nI?` (${nI} actuellement, tous journaux)`:""} et ne peuvent pas être validées tant qu'elles ne sont pas complétées.${tg}</div>`:(tg?`<div class="muted" style="font-size:12px;margin-bottom:12px">Ligne du PTA et section analytique obligatoires.${tg}</div>`:"");})()+
   `<div class="tabs">${tabs}</div>`+jnPanel()+lists()+
   (S.edit?pieceForm():"")+
   `<div class="panel stack"><div class="row" style="justify-content:space-between"><h2>Pièces de l'exercice ${S.ex}</h2><span class="muted">${sol} ${sol?"·":""} Total débit du journal : <b class="eq">${fm0(tD)}</b></span></div>
@@ -441,9 +443,9 @@ function checkPiece(p){tiAuto(p.lignes);
     if(!codes.has(l.compte))e.push(`Ligne ${n} : compte « ${l.compte||"vide"} » absent du plan comptable${l.compte?" (bouton « Créer » à côté du compte pour l'ajouter, 8 caractères)":""}.`);
     if((d&&c)||(!d&&!c))e.push(`Ligne ${n} : saisir un montant au débit ou au crédit, pas les deux.`);
     if(d<0||c<0)e.push(`Ligne ${n} : montant négatif ; inverser le sens.`);
-    if(isBudg(l.compte)&&!l.codeBudget&&!p.reprise)e.push(`Ligne ${n} : la ligne du PTA est obligatoire sur le compte ${l.compte}.`);
+    if(isBudg(l.compte)&&!l.codeBudget&&!p.reprise&&!saisieSouple())e.push(`Ligne ${n} : la ligne du PTA est obligatoire sur le compte ${l.compte}.`);
     if(l.codeBudget&&!bud.has(l.codeBudget))e.push(`Ligne ${n} : la ligne ${l.codeBudget} n'existe pas au budget ${S.ex}.`);
-    if(isAna(l.compte)&&!l.section&&!p.reprise)e.push(`Ligne ${n} : la section analytique est obligatoire sur le compte ${l.compte} (activité, structure ou clé de répartition).`);
+    if(isAna(l.compte)&&!l.section&&!p.reprise&&!saisieSouple())e.push(`Ligne ${n} : la section analytique est obligatoire sur le compte ${l.compte} (activité, structure ou clé de répartition).`);
     if(l.section&&!secLib(l.section))e.push(`Ligne ${n} : section analytique « ${l.section} » inconnue.`);
     if(l.operation){const o=opsA().find(o=>o.code===l.operation);if(!o)e.push(`Ligne ${n} : opération « ${l.operation} » inconnue (créez-la dans Opérations).`);else if(["Annulée","Clôturée"].includes(o.statut)&&!(p.id&&(S.pieces[p.journal]||[]).some(x=>x.id===p.id&&x.lignes.some(z=>z.operation===o.code))))e.push(`Ligne ${n} : l'opération ${o.code} est ${o.statut.toLowerCase()} ; rouvrez-la avant d'y imputer une écriture.`);}
     if(l.tiers&&!S.tiers.some(t=>t.code===l.tiers))e.push(`Ligne ${n} : tiers « ${l.tiers} » inconnu (créez-le dans Tiers).`);});
@@ -470,7 +472,7 @@ async function savePiece(){readForm();const p=S.edit,{e,w,L}=checkPiece(p);
   if(w.length)doc.alertesValidees=w;
   const b=$("#savep");b.disabled=true;
   try{if(p.id)await S.db.collection("pieces").doc(p.id).update(doc);else{await S.db.collection("pieces").add(doc);}
-    toast(`Pièce ${p.numero} enregistrée`);S.edit=null;render();}
+    {const ic=pieceInc(doc);toast(ic.length?`Pièce ${p.numero} enregistrée · à compléter plus tard : ${ic.join(", ")}`:`Pièce ${p.numero} enregistrée`);}S.edit=null;render();}
   catch(x){b.disabled=false;$("#perr").innerHTML=`<div class="msg bad">Enregistrement refusé (${esc(x.code||"")}) : ${esc(x.message||"")}. Vérifiez votre accès en écriture auprès du DAF.</div>`;}
 }
 
@@ -868,7 +870,7 @@ const TRJ=["BQ1","BQ2","BQ3","CAI","CAB","MM"];
 const near=(a,b,j)=>Math.abs(Date.parse(a)-Date.parse(b))<=j*864e5;
 function dette(t,excl){return allLines().filter(l=>l.tiers===t&&isFrn(l.compte)&&l.pid!==excl).reduce((s,l)=>s+(+l.credit||0)-(+l.debit||0),0);}
 function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().filter(q=>q.id!==p.id),r=nRef(p.ref);
-  L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!l.tiers)e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements). Choisissez-le dans la colonne Tiers, ou créez-le avec le bouton « + ».`);});
+  L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!l.tiers&&String(l.compte).length<8)e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements). Choisissez-le dans la colonne Tiers, ou créez-le avec le bouton « + ».`);});
   const fact=L.filter(l=>isFrn(l.compte)&&num(l.credit)>0&&l.tiers);
   if(p.journal==="ACH"&&fact.length){if(!r)e.push("Indiquer le n° de la facture fournisseur dans « Réf. justificatif ».");
     else for(const t of new Set(fact.map(l=>l.tiers))){const d=others.find(q=>nRef(q.ref)===r&&(q.lignes||[]).some(z=>z.tiers===t&&isFrn(z.compte)&&num(z.credit)>0));
@@ -1466,7 +1468,10 @@ function pieceGuard(op,id,data){const bef=id?memDoc("pieces",id):null;
   if(bef&&bef.statut==="Validée"&&!(op==="delete"&&S._exReo&&bef.origine==="cloture"))throw {code:"intangible",message:`La pièce ${bef.numero} est validée : elle ne peut plus être modifiée ni supprimée. Passez une contre-passation.`};
   for(const d of [bef&&bef.date,data&&data.date])if(d&&isClosedM(String(d).slice(0,7)))throw {code:"cloture",message:`Le mois de ${ymLib(String(d).slice(0,7))} est clôturé.`};
   if(data&&data.statut==="Validée"&&!can("valider"))throw {code:"role",message:"Validation réservée"};}
-const pieceSt=p=>p.statut==="Validée"?'<span class="pill p-ok">Validée</span>':'<span class="pill p-warn">Brouillard</span>';
+/* saisie d'urgence : ligne du PTA et section analytique facultatives (le DAF peut rétablir le blocage) */
+const saisieSouple=()=>!(((S.param||[]).find(x=>x.id==="saisie")||{}).strict);
+const pieceInc=p=>p.reprise?[]:(p.lignes||[]).flatMap((l,i)=>[isBudg(l.compte)&&!l.codeBudget?`ligne ${i+1} : ligne du PTA`:"",isAna(l.compte)&&!l.section?`ligne ${i+1} : section analytique`:""].filter(Boolean));
+const pieceSt=p=>(p.statut!=="Validée"&&pieceInc(p).length?'<span class="pill p-bad" title="'+esc(pieceInc(p).join(" · "))+'">À compléter</span> ':"")+(p.statut==="Validée"?'<span class="pill p-ok">Validée</span>':'<span class="pill p-warn">Brouillard</span>');
 function firstOpenDate(){const t=today();if(t.startsWith(String(S.ex))&&!isClosedM(t.slice(0,7)))return t;for(let k=1;k<=12;k++){const ym=`${S.ex}-${String(k).padStart(2,"0")}`;if(!isClosedM(ym))return ym+"-01";}return "";}
 function pieceView(p){const cp=allPieces().find(x=>x.contrePasse===p.id),orig=p.contrePasse?allPieces().find(x=>x.id===p.contrePasse):null;
   return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>Pièce ${esc(p.numero)} · ${esc(p.journal)} ${pieceSt(p)}</h2><button class="btn sm" id="cancelp">Fermer</button></div>
@@ -1476,9 +1481,10 @@ function pieceView(p){const cp=allPieces().find(x=>x.contrePasse===p.id),orig=p.
   <div class="tw"><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Tiers</th><th>Libellé</th><th class="n">Débit</th><th class="n">Crédit</th><th>Ligne PTA</th><th>Section</th></tr></thead><tbody>${(p.lignes||[]).map(l=>`<tr><td class="code">${esc(l.compte)}</td><td style="font-size:12px">${esc(cptLib(l.compte))}</td><td>${esc(l.tiers||"")}</td><td>${esc(l.libelle||"")}</td><td class="n">${fm(l.debit)}</td><td class="n">${fm(l.credit)}</td><td>${esc(l.codeBudget||"")}</td><td>${esc(l.section||"")}</td></tr>`).join("")}</tbody></table></div>
   <div id="perr"></div>${cp?"":`<div class="row"><button class="btn" id="pc_cp">Contre-passer cette pièce</button></div>`}</div>`;}
 async function validerPieces(L){let ok=0;const own=[],clo=[];
-  for(const p of L){if(p.statut==="Validée")continue;if(sepOn("valider")&&p.creePar&&p.creePar===S.uid){own.push(p.numero);continue;}if(isClosedM(String(p.date||"").slice(0,7))){clo.push(p.numero);continue;}
+  const inc=[];
+  for(const p of L){if(p.statut==="Validée")continue;if(pieceInc(p).length){inc.push(p.numero);continue;}if(sepOn("valider")&&p.creePar&&p.creePar===S.uid){own.push(p.numero);continue;}if(isClosedM(String(p.date||"").slice(0,7))){clo.push(p.numero);continue;}
     try{await S.db.collection("pieces").doc(p.id).update({statut:"Validée",validePar:S.uid,valideLe:new Date().toISOString()});ok++;}catch(e){toast("Validation refusée : "+(e.message||""));return ok;}}
-  toast(`${ok} pièce(s) validée(s)${own.length?` · ${own.length} non validée(s) : séparation des tâches, une autre personne doit valider vos saisies`:""}${clo.length?` · ${clo.length} dans un mois clôturé`:""}`);return ok;}
+  toast(`${ok} pièce(s) validée(s)${own.length?` · ${own.length} non validée(s) : séparation des tâches, une autre personne doit valider vos saisies`:""}${clo.length?` · ${clo.length} dans un mois clôturé`:""}${inc.length?` · ${inc.length} à compléter (ligne du PTA ou section analytique) avant validation`:""}`);return ok;}
 function moisStats(ym){const P=allPieces().filter(p=>String(p.date||"").startsWith(ym));return {P,n:P.length,br:P.filter(p=>p.statut!=="Validée").length,d:P.reduce((s,p)=>s+(p.lignes||[]).reduce((a,l)=>a+(+l.debit||0),0),0)};}
 function hash53(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<str.length;i++){const ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}
   h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return (4294967296*(2097151&h2)+(h1>>>0)).toString(16);}
@@ -1617,6 +1623,7 @@ function bindAcc(m,on){
   on("#pc_val","click",async()=>{const p=allPieces().find(x=>x.id===S.edit.id);if(!p)return;const n=await validerPieces([p]);if(n){S.edit=null;force();}});
   on("#pc_cp","click",()=>{const p=allPieces().find(x=>x.id===S.edit.id);if(!p)return;const d=firstOpenDate();if(!d){toast("Aucun mois ouvert dans l'exercice.");return;}
     S.edit={id:null,journal:p.journal,numero:nextNum(p.journal),date:d,ref:p.ref||"",contrePasse:p.id,reprise:!!p.reprise,lignes:(p.lignes||[]).map(l=>({compte:l.compte,tiers:l.tiers||"",libelle:`Contre-passation ${p.numero}${l.libelle?" – "+l.libelle:""}`.slice(0,120),debit:+l.credit?String(l.credit):"",credit:+l.debit?String(l.debit):"",codeBudget:l.codeBudget||"",engagement:l.engagement||"",section:l.section||"",operation:l.operation||""}))};force();toast("Contre-passation préparée : vérifiez puis enregistrez");});
+  on("#sj_strict","click",async()=>{try{await S.db.collection("parametres").doc("saisie").set({strict:saisieSouple()});toast(saisieSouple()?"Saisie d'urgence activée":"Blocage PTA / analytique rétabli");force();}catch(e){toast("Refusé : "+(e.message||""));}});
   on("#jn_new","click",()=>{S.jnNew=true;force();});on("#jn_x","click",()=>{S.jnNew=false;force();});
   const jsave=async L=>{await S.db.collection("parametres").doc("journaux").set({liste:L});};
   on("#jn_save","click",async()=>{const c=$("#jn_c").value.trim().toUpperCase(),l=$("#jn_l").value.trim(),cp=$("#jn_cp").value.trim(),E=[];
