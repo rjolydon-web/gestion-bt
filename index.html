@@ -196,7 +196,9 @@ const num=s=>{if(s===""||s==null)return 0;const v=parseFloat(String(s).replace(/
 const dfr=d=>d?d.split("-").reverse().join("/"):"";
 const today=()=>new Date().toISOString().slice(0,10);
 function toast(t){const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,2600);}
-const allPlan=()=>S.plan.concat(S.planX);
+/* plan de base + comptes partagés ; un document de « comptes » portant un n° du plan de base le modifie (intitulé, type) */
+let _apK=null,_apV=[];const allPlan=()=>{if(_apK&&_apK[0]===S.plan&&_apK[1]===S.planX&&_apK[2]===S.plan.length&&_apK[3]===S.planX.length)return _apV;
+  const m=new Map(S.plan.map(p=>[p.c,p]));S.planX.forEach(x=>{const b=m.get(x.c);m.set(x.c,b?{...b,...x,base:true}:x);});_apV=[...m.values()];_apK=[S.plan,S.planX,S.plan.length,S.planX.length];return _apV;};
 const cptLib=c=>{const p=allPlan().find(x=>x.c===c);return p?p.l:"";};
 /* comptes à 8 chiffres : rattachement au compte le plus proche du plan (préfixe le plus long) */
 const cptParent=c=>{c=String(c||"");let b=null;allPlan().forEach(p=>{if(p.c.length<c.length&&c.startsWith(p.c)&&(!b||p.c.length>b.c.length))b=p;});return b;};
@@ -732,11 +734,17 @@ function xBal(){const r=[["compte","intitule","solde_avant","debit","credit","so
 function xBud(){const r=[["exercice","code","libelle","objectif","structure","compte_propose","budget_vote","modifications","budget_actuel","engage","disponible","liquide","paye","comptabilise"]];budgetRows().forEach(x=>r.push([x.ex,x.code,x.lib,x.og,x.st,x.cpt,nfx(x.bud),nfx(x.mod),nfx(x.act),nfx(x.e),nfx(x.dispo),nfx(x.q),nfx(x.p),nfx(x.c)]));dl(`BT_suivi_budgetaire_${S.ex}.csv`,r);}
 
 /* ---------- Plan comptable ---------- */
+const ODOO_T=["asset_cash","asset_current","asset_fixed","asset_non_current","asset_prepayments","asset_receivable","equity","expense","expense_depreciation","expense_direct_cost","income","income_other","liability_current","liability_non_current","liability_payable","off_balance"];
+const cptUsed=c=>allLines().some(l=>l.compte===c)||(S.tiers||[]).some(t=>t.compte===c)||JOURNAUX.some(j=>j.cp===c);
+function planEditRow(p){const own=p.id&&!p.base,used=cptUsed(p.c);
+  return `<tr data-keep style="background:var(--accent-soft,#E6F2EE)"><td class="code">${esc(p.c)}</td><td><input id="pe_l" value="${esc(p.l)}"></td>
+  <td><select id="pe_t"><option value="">–</option>${ODOO_T.map(t=>`<option ${t===p.t?"selected":""}>${t}</option>`).join("")}</select></td><td></td>
+  <td style="white-space:nowrap"><button class="btn sm pri" id="pe_ok">Enregistrer</button> <button class="btn sm" id="pe_x">Annuler</button>${own?(used?`<div class="muted" style="font-size:11px">Compte mouvementé : n° non modifiable</div>`:` <button class="btn sm dang" id="pe_del">Supprimer</button>`):""}</td></tr>`;}
 function vPlan(){const q=(S.pq||"").toLowerCase(),P=allPlan().filter(p=>!q||(p.c+" "+p.l).toLowerCase().includes(q)).sort((a,b)=>a.c.localeCompare(b.c));
   return head("Plan comptable","SYSCOHADA révisé, avec les subdivisions propres à BENIN TOURS Les nouveaux comptes se créent sur 8 caractères, chiffres ou lettres (radical SYSCOHADA complété, par exemple 60571000 ou 4111CL01), ici ou directement pendant la saisie des pièces ; ils sont partagés avec l'équipe.")+
   (canWrite()?`<div class="panel row" data-keep style="margin-bottom:12px"><label class="f" for="nc">Nouveau compte (8 caractères)<input id="nc" maxlength="8" style="text-transform:uppercase"></label><label class="f" for="nl" style="flex:3 1 260px">Intitulé<input id="nl"></label><button class="btn pri" id="savec">Ajouter le compte</button></div>`:"")+
   `<div class="panel" style="margin-bottom:12px"><label class="f" for="pq">Rechercher<input id="pq" value="${esc(S.pq||"")}"></label></div>
-  <div class="tw"><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Type Odoo</th><th></th></tr></thead><tbody>${P.map(p=>`<tr><td class="code">${p.c}</td><td>${esc(p.l)}</td><td class="muted code">${esc(p.t||"")}</td><td>${p.id?'<span class="pill p-n">Ajouté</span>':""}</td></tr>`).join("")}</tbody></table></div>`;}
+  <div class="tw"><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Type Odoo</th><th></th>${canWrite()?"<th></th>":""}</tr></thead><tbody>${P.map(p=>S.pe===p.c&&canWrite()?planEditRow(p):`<tr><td class="code">${p.c}</td><td>${esc(p.l)}</td><td class="muted code">${esc(p.t||"")}</td><td>${p.id&&!p.base?'<span class="pill p-n">Ajouté</span>':p.base?'<span class="pill p-n">Modifié</span>':""}</td>${canWrite()?`<td><button class="btn sm" data-pedit="${esc(p.c)}">Modifier</button></td>`:""}</tr>`).join("")}</tbody></table></div>`;}
 
 /* ---------- Opérations (budget d'exécution, réalisé, rentabilité) ---------- */
 const OP_TYPES=["Circuit vendu","Séjour ou voyage de groupe","Séminaire, MICE, événement","Excursion","FAM TRIP","Salon ou foire","Prospection et promotion","Autre"];
@@ -1440,7 +1448,7 @@ function ordGuard(op,id,data){const b=memDoc("ordonnances",id);if(!b||b.reprise)
 const roleLib=r=>(ROLES.find(x=>x[0]===r)||[,r])[1];
 const permLib=p=>p==="param"||p==="cloture"||p==="sauvegarde"||p==="personnel"||p==="paieVal"?OWNER_ONLY:((PERMS.find(x=>x[0]===p)||[,p])[1]);
 const rolesOf=p=>p==="param"||p==="cloture"||p==="sauvegarde"||p==="personnel"||p==="paieVal"?"propriétaire de l'outil":(permRoles(p).map(roleLib).join(", ")||"aucun rôle");
-const VIEW_PERM={facturation:["facturer","encaisser","factAnn","saisie"],saisie:["saisie","valider"],tiers:["tiers"],analytique:["budgetMod"],budget:["budgetMod"],engagements:["engager","suppEng"],contrats:["contrats","suppEng"],financement:["budgetMod"],operations:["operations","avisCG","prixDG"],missions:["missions","misAuth"],bordereaux:["ordPrep"],ordonnances:["ordPrep","ordSign","ordEmit","ordAnn"],rapprochement:["rappro","rapproVal"],reprise:["param"],exports:["param","sauvegarde"],plan:["param"],cloture:["cloture"],roles:["param"],lettrage:["lettrage"],immo:["immo","immoSortie","saisie"],etats:["param","saisie","valider"],tableau:["saisie","engager","ordPrep"]};
+const VIEW_PERM={facturation:["facturer","encaisser","factAnn","saisie"],saisie:["saisie","valider"],tiers:["tiers"],analytique:["budgetMod"],budget:["budgetMod"],engagements:["engager","suppEng"],contrats:["contrats","suppEng"],financement:["budgetMod"],operations:["operations","avisCG","prixDG"],missions:["missions","misAuth"],bordereaux:["ordPrep"],ordonnances:["ordPrep","ordSign","ordEmit","ordAnn"],rapprochement:["rappro","rapproVal"],reprise:["param"],exports:["param","sauvegarde"],plan:["param","saisie"],cloture:["cloture"],roles:["param"],lettrage:["lettrage"],immo:["immo","immoSortie","saisie"],etats:["param","saisie","valider"],tableau:["saisie","engager","ordPrep"]};
 function viewCan(){if(S.view==="paie"){const t=S.paieTab||"paie";if(!S.isOwner&&t!=="conges"&&!(t==="paie"&&can("paiePrep")))return false;return t==="personnel"?can("personnel"):t==="param"?can("param"):t==="conges"?(can("conges")||can("congesVal")):(can("paiePrep")||can("paieVal")||can("ordPrep")||can("saisie"));}const P=VIEW_PERM[S.view];return P?P.some(can):false;}
 const COL_PERM={factures:["facturer","encaisser","factAnn"],articles:["immo"],mvtstock:["immo"],pieces:["saisie","valider"],engagements:["engager","suppEng","ordPrep","ordEmit","contrats","missions","saisie"],contrats:["contrats","suppEng","engager","ordPrep","ordEmit"],ordonnances:["ordPrep","ordSign","ordEmit","ordAnn"],bordereaux:["ordPrep"],missions:["missions","misAuth","ordPrep","ordEmit"],operations:["operations","prixDG","avisCG"],personnel:["personnel","conges"],paies:["paiePrep","paieVal"],conges:["conges","congesVal"],lettrages:["lettrage"],immobilisations:["immo","immoSortie"],fichesimmo:["immo"],rapprochements:["rappro","rapproVal"],tiers:["tiers","saisie","ordPrep","missions","contrats"],budgetmods:["budgetMod"],ressources:["budgetMod"],budgetsrc:["budgetMod"],analytique:["budgetMod","operations","param"],comptes:["param","saisie"],parametres:["param"],clotures:["cloture"],sauvegardes:["sauvegarde"]};
 function colGuard(name,op,id,data){const P=COL_PERM[name];if(P&&!P.some(can))throw {code:"role",message:"Action non autorisée pour votre rôle"};
@@ -3796,6 +3804,14 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   m.querySelectorAll("[data-hist]").forEach(a=>a.addEventListener("click",ev=>{ev.preventDefault();openHist(a.dataset.hist);}));
   on("#xord","click",xOrd);on("#xpay","click",xPay);on("#xaud2","click",()=>{location.hash="journal";});on("#xops","click",xOps);on("#xmis","click",xMis);
   // plan
+  m.querySelectorAll("[data-pedit]").forEach(b=>b.addEventListener("click",()=>{S.pe=b.dataset.pedit;force();const x=$("#pe_l");if(x)x.focus();}));
+  on("#pe_x","click",()=>{S.pe=null;force();});
+  on("#pe_ok","click",async()=>{const c=S.pe,p=allPlan().find(x=>x.c===c);if(!p)return;const l=$("#pe_l").value.trim(),t=$("#pe_t").value;if(!l){toast("Intitulé requis");return;}
+    try{const own=S.planX.find(x=>x.c===c);if(own)await S.db.collection("comptes").doc(own.id).update({l,t});else await S.db.collection("comptes").doc("base_"+c).set({c,l,t});
+      const tf=(S.tiers||[]).find(x=>x.id==="cpt_"+c);if(tf&&tf.nom!==l)await S.db.collection("tiers").doc(tf.id).update({nom:l});
+      S.pe=null;toast(`Compte ${c} modifié`);force();}catch(e){toast("Modification refusée : "+(e.message||""));}});
+  on("#pe_del","click",async e=>{const c=S.pe,own=S.planX.find(x=>x.c===c);if(!own||S.plan.some(x=>x.c===c)||cptUsed(c))return;if(e.target.dataset.c!=="1"){e.target.dataset.c="1";e.target.textContent="Confirmer la suppression";return;}
+    try{await S.db.collection("comptes").doc(own.id).delete();S.pe=null;toast(`Compte ${c} supprimé`);force();}catch(x){toast("Suppression refusée : "+(x.message||""));}});
   on("#pq","input",e=>{S.pq=e.target.value;clearTimeout(bind.t);bind.t=setTimeout(()=>{force();const x=$("#pq");if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length);}},250);});
   on("#savec","click",async()=>{const c=$("#nc").value.trim().toUpperCase(),l=$("#nl").value.trim();const E=cptNewCheck(c,l);if(E.length){toast(E[0]);return;}
     try{await cptCreate(c,l);toast(`Compte ${c} ajouté`);$("#nc").value="";$("#nl").value="";force();}catch(x){toast("Refusé");}});
