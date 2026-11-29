@@ -426,8 +426,9 @@ function newCptPanel(n){const pa=cptParent(n.c);
   <div id="ncp_err"></div>
   <div class="row"><button class="btn pri" id="ncp_ok">Créer le compte et l'utiliser</button><button class="btn" id="ncp_x">Annuler</button></div></div>`;}
 function readForm(){const p=S.edit;p.date=$("#pdate").value;p.numero=$("#pnum").value.trim();p.ref=$("#pref").value.trim();
-  document.querySelectorAll("#plines tr").forEach(tr=>{const i=+tr.dataset.i;tr.querySelectorAll("input").forEach(inp=>{p.lignes[i][inp.dataset.f]=inp.dataset.f==="compte"?inp.value.trim().toUpperCase():inp.value.trim();});});}
-function checkPiece(p){
+  document.querySelectorAll("#plines tr").forEach(tr=>{const i=+tr.dataset.i;tr.querySelectorAll("input").forEach(inp=>{p.lignes[i][inp.dataset.f]=inp.dataset.f==="compte"?inp.value.trim().toUpperCase():inp.value.trim();});});
+  tiAuto(p.lignes);p.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}t`);if(x&&!x.value&&l.tiers&&document.activeElement!==x)x.value=l.tiers;});}
+function checkPiece(p){tiAuto(p.lignes);
   const e=[],codes=new Set(allPlan().map(x=>x.c)),bud=new Set(budEx().map(b=>b.code));
   if(!p.date)e.push("Saisir la date.");else if(!p.date.startsWith(String(S.ex)))e.push(`La date doit appartenir à l'exercice ${S.ex}.`);
   if(!p.numero)e.push("Saisir le n° de pièce.");
@@ -513,6 +514,8 @@ const TI_TYPES=[["Fournisseur","F","4011"],["Prestataire","P","4011"],["Client",
 const TI_F=[["nom","Nom ou raison sociale","flex:2 1 260px"],["ifu","N° IFU"],["rccm","N° RCCM"],["adresse","Adresse","flex:2 1 260px"],["contact","Personne à contacter"],["tel","Téléphone"],["email","Adresse e-mail"],["banque","Banque"],["rib","RIB / IBAN","flex:2 1 240px"]];
 function tiNum(coll,exId,taken){coll=String(coll||"").trim();if(!coll)return "";let n=0;S.tiers.filter(t=>t.id!==exId).map(t=>t.num).concat(taken||[]).forEach(x=>{x=String(x||"");if(x.startsWith(coll)&&x.length===coll.length+4)n=Math.max(n,+x.slice(coll.length)||0);});return coll+String(n+1).padStart(4,"0");}
 const tiOf=c=>S.tiers.find(t=>t.code===c)||null;
+/* compte individuel d'un tiers (ex. 40110001) saisi sur une ligne : le tiers est repris automatiquement */
+function tiAuto(L){(L||[]).forEach(l=>{if(!l.tiers&&l.compte){const t=S.tiers.find(x=>x.num&&String(x.num).toUpperCase()===String(l.compte).toUpperCase());if(t)l.tiers=t.code;}});}
 function tiNext(type){const p=(TI_TYPES.find(t=>t[0]===type)||TI_TYPES[0])[1];let n=0;S.tiers.forEach(t=>{const r=new RegExp("^"+p+"(\\d+)$").exec(t.code||"");if(r)n=Math.max(n,+r[1]);});return p+String(n+1).padStart(3,"0");}
 function tiFields(t,px){const F=([k,l,st])=>`<label class="f" for="${px}${k}" ${st?`style="${st}"`:""}>${l}<input id="${px}${k}" value="${esc(t[k]||"")}" ${k==="email"?'type="email"':""}></label>`;
   return `<div class="row"><label class="f" for="${px}type">Type<select id="${px}type">${TI_TYPES.map(([v])=>`<option ${v===(t.type||"Fournisseur")?"selected":""}>${v}</option>`).join("")}</select></label><label class="f" for="${px}code">Code<input id="${px}code" value="${esc(t.code||"")}" ${t.id?"readonly":""}></label>${F(TI_F[0])}<label class="f" for="${px}compte">Compte collectif<input id="${px}compte" list="dl-cpt" value="${esc(t.compte||"4011")}"></label><label class="f" for="${px}num">N° de compte du tiers<input id="${px}num" class="code" value="${esc(t.num||tiNum(t.compte||"4011",t.id))}"></label></div>
@@ -862,7 +865,7 @@ const TRJ=["BQ1","BQ2","BQ3","CAI","CAB","MM"];
 const near=(a,b,j)=>Math.abs(Date.parse(a)-Date.parse(b))<=j*864e5;
 function dette(t,excl){return allLines().filter(l=>l.tiers===t&&isFrn(l.compte)&&l.pid!==excl).reduce((s,l)=>s+(+l.credit||0)-(+l.debit||0),0);}
 function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().filter(q=>q.id!==p.id),r=nRef(p.ref);
-  L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!l.tiers)e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements).`);});
+  L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!l.tiers)e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements). Choisissez-le dans la colonne Tiers, ou créez-le avec le bouton « + ».`);});
   const fact=L.filter(l=>isFrn(l.compte)&&num(l.credit)>0&&l.tiers);
   if(p.journal==="ACH"&&fact.length){if(!r)e.push("Indiquer le n° de la facture fournisseur dans « Réf. justificatif ».");
     else for(const t of new Set(fact.map(l=>l.tiers))){const d=others.find(q=>nRef(q.ref)===r&&(q.lignes||[]).some(z=>z.tiers===t&&isFrn(z.compte)&&num(z.credit)>0));
