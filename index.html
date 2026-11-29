@@ -170,7 +170,9 @@ const JOURNAUX=[
  {c:"PAI",l:"Paie",cp:"422"},{c:"MIS",l:"Missions",cp:"421"},{c:"OD",l:"Opérations diverses",cp:""}];
 const PASSATION=["Direct","Demande de cotation","Consultation","Demande de propositions","Appel d'offres ouvert","Appel d'offres restreint","Gré à gré","Convention / contrat cadre"];
 const MODES=["Virement","Chèque","Espèces","Mobile Money","Carte / TPE","Compensation"];
-const TRESO=["5211","5212","5213","552","554","5711","5712","5721"];
+const TRESO0=["5211","5212","5213","552","554","5711","5712","5721"],TRESO=TRESO0.slice();
+/* sous-comptes de trésorerie créés (ex. 5211BOA1) : ajoutés aux listes de banques et caisses */
+function syncTreso(){const X=(S.planX||[]).map(p=>p.c).filter(c=>c&&c.length>=8&&TRESO0.some(b=>c.startsWith(b))&&!TRESO0.includes(c));TRESO.length=0;TRESO.push(...TRESO0,...X.sort());}
 const SECTIONS_DEF=[
  {code:"A-CIR",lib:"Circuits et séjours (clientèle individuelle)",nat:"Activité"},{code:"A-MICE",lib:"MICE et événementiel",nat:"Activité"},
  {code:"A-EXC",lib:"Excursions",nat:"Activité"},{code:"A-BIL",lib:"Billetterie et réservations",nat:"Activité"},
@@ -298,7 +300,7 @@ function subscribe(){
     db.collection("sauvegardes").orderBy("le","desc").limit(20).onSnapshot(s=>{S.bkAll=s.docs.map(d=>({id:d.id,...d.data()}));S.bk=S.bkAll.filter(x=>x.format!=="restauration");S.bkLoaded=true;render();},()=>{S.bkLoaded=true;});
     db.collection("missions").limit(1000).onSnapshot(s=>{S.mis=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
     db.collection("analytique").limit(1000).onSnapshot(s=>{S.ana=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
-    db.collection("comptes").limit(1000).onSnapshot(s=>{S.planX=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
+    db.collection("comptes").limit(1000).onSnapshot(s=>{S.planX=s.docs.map(d=>({id:d.id,...d.data()}));syncTreso();render();},err);
     db.collection("personnel").limit(1000).onSnapshot(s=>{S.pers=s.docs.map(d=>({id:d.id,...d.data()}));S.persOk=true;agSync();render();},()=>{});
     S.rawDb.collection("agents").limit(1000).onSnapshot(s=>{S.agents=s.docs.map(d=>({id:d.id,...d.data()}));S.agOk=true;if(!S.isOwner){if(!S.persOk)S.pers=S.agents;}else agSync();render();},()=>{});
     db.collection("immobilisations").limit(1000).onSnapshot(s=>{S.immo=s.docs.map(d=>({id:d.id,...d.data()}));render();},()=>{});
@@ -866,21 +868,24 @@ async function opStatus(o,to){const note=($("#opnote")||{}).value?.trim()||"",P=
 const nRef=s=>String(s||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^0+/,"");
 const nNom=s=>String(s||"").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Z0-9]/g,"");
 const isFrn=c=>["401","402","404","408"].some(p=>String(c).startsWith(p));
+/* sous-compte individuel de tiers (8 caractères sous un 40/41, ex. 4011ITTL) : il vaut tiers à lui seul */
+const cptIndiv=c=>/^4[01]/.test(String(c||""))&&String(c).length>=8;
+const tk=l=>l.tiers||(cptIndiv(l.compte)?l.compte:"");
 const TRJ=["BQ1","BQ2","BQ3","CAI","CAB","MM"];
 const near=(a,b,j)=>Math.abs(Date.parse(a)-Date.parse(b))<=j*864e5;
-function dette(t,excl){return allLines().filter(l=>l.tiers===t&&isFrn(l.compte)&&l.pid!==excl).reduce((s,l)=>s+(+l.credit||0)-(+l.debit||0),0);}
+function dette(t,excl){return allLines().filter(l=>tk(l)===t&&isFrn(l.compte)&&l.pid!==excl).reduce((s,l)=>s+(+l.credit||0)-(+l.debit||0),0);}
 function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().filter(q=>q.id!==p.id),r=nRef(p.ref);
-  L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!l.tiers&&String(l.compte).length<8)e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements). Choisissez-le dans la colonne Tiers, ou créez-le avec le bouton « + ».`);});
-  const fact=L.filter(l=>isFrn(l.compte)&&num(l.credit)>0&&l.tiers);
+  L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!tk(l))e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements). Choisissez-le dans la colonne Tiers, ou créez-le avec le bouton « + ».`);});
+  const fact=L.filter(l=>isFrn(l.compte)&&num(l.credit)>0&&tk(l));
   if(p.journal==="ACH"&&fact.length){if(!r)e.push("Indiquer le n° de la facture fournisseur dans « Réf. justificatif ».");
-    else for(const t of new Set(fact.map(l=>l.tiers))){const d=others.find(q=>nRef(q.ref)===r&&(q.lignes||[]).some(z=>z.tiers===t&&isFrn(z.compte)&&num(z.credit)>0));
+    else for(const t of new Set(fact.map(tk))){const d=others.find(q=>nRef(q.ref)===r&&(q.lignes||[]).some(z=>tk(z)===t&&isFrn(z.compte)&&num(z.credit)>0));
       if(d)e.push(`La facture ${p.ref} du tiers ${t} est déjà enregistrée (pièce ${d.numero} du ${dfr(d.date)}) : enregistrement refusé.`);}
-    for(const l of fact){const a=num(l.credit);others.filter(q=>q.journal==="ACH"&&nRef(q.ref)!==r&&near(q.date,p.date,45)&&(q.lignes||[]).some(z=>z.tiers===l.tiers&&isFrn(z.compte)&&Math.abs(num(z.credit)-a)<0.5))
-      .forEach(q=>w.push(`Le tiers ${l.tiers} a déjà une facture de ${fm0(a)} (réf. ${q.ref||"–"}, pièce ${q.numero} du ${dfr(q.date)}).`));}}
-  const pay={};L.forEach(l=>{if(isFrn(l.compte)&&l.tiers)pay[l.tiers]=(pay[l.tiers]||0)+num(l.debit)-num(l.credit);});
+    for(const l of fact){const a=num(l.credit);others.filter(q=>q.journal==="ACH"&&nRef(q.ref)!==r&&near(q.date,p.date,45)&&(q.lignes||[]).some(z=>tk(z)===tk(l)&&isFrn(z.compte)&&Math.abs(num(z.credit)-a)<0.5))
+      .forEach(q=>w.push(`Le tiers ${tk(l)} a déjà une facture de ${fm0(a)} (réf. ${q.ref||"–"}, pièce ${q.numero} du ${dfr(q.date)}).`));}}
+  const pay={};L.forEach(l=>{if(isFrn(l.compte)&&tk(l))pay[tk(l)]=(pay[tk(l)]||0)+num(l.debit)-num(l.credit);});
   for(const [t,v] of Object.entries(pay)){if(v<=0.5)continue;const d=dette(t,p.id);
     if(v>d+0.5)e.push(`Paiement de ${fm0(v)} au tiers ${t} supérieur à ce qui lui est dû (${fm0(Math.max(0,d))}) : facture déjà payée ou non enregistrée. Enregistrez d'abord la facture dans le journal ACH, ou passez une avance sur le compte 4091.`);
-    others.filter(q=>TRJ.includes(q.journal)&&near(q.date,p.date,60)&&(q.lignes||[]).some(z=>z.tiers===t&&isFrn(z.compte)&&Math.abs(num(z.debit)-v)<0.5))
+    others.filter(q=>TRJ.includes(q.journal)&&near(q.date,p.date,60)&&(q.lignes||[]).some(z=>tk(z)===t&&isFrn(z.compte)&&Math.abs(num(z.debit)-v)<0.5))
       .forEach(q=>w.push(`Un paiement de ${fm0(v)} au tiers ${t} existe déjà (${q.journal} ${q.numero} du ${dfr(q.date)}).`));}
   const direct=TRJ.includes(p.journal)&&L.some(l=>/^[26]/.test(l.compte)&&num(l.debit)>0);
   if(direct){const tot=L.filter(l=>/^[26]/.test(l.compte)).reduce((s,l)=>s+num(l.debit)-num(l.credit),0);
@@ -892,9 +897,9 @@ function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().
     others.filter(q=>TRJ.includes(q.journal)&&nRef(q.ref)!==r&&near(q.date,p.date,30)).forEach(q=>{const qt=(q.lignes||[]).filter(l=>/^[26]/.test(l.compte)).reduce((s,l)=>s+(+l.debit||0)-(+l.credit||0),0);
       const lib=nNom((L.find(l=>/^[26]/.test(l.compte))||{}).libelle),ql=nNom(((q.lignes||[]).find(l=>/^[26]/.test(l.compte))||{}).libelle);
       if(Math.abs(qt-tot)<0.5&&lib&&lib===ql)w.push(`Dépense identique (même libellé, ${fm0(tot)}) déjà payée par ${q.journal} ${q.numero} le ${dfr(q.date)}.`);});}}
-function ctrlRows(){const R=[];const T=new Set(allLines().filter(l=>l.tiers&&isFrn(l.compte)).map(l=>l.tiers));
+function ctrlRows(){const R=[];const T=new Set(allLines().filter(l=>tk(l)&&isFrn(l.compte)).map(tk));
   T.forEach(t=>{const d=dette(t,null);if(d<-0.5)R.push({k:"bad",t:`Le fournisseur ${t} a reçu ${fm0(-d)} de plus que ses factures enregistrées (paiement en double ou facture manquante).`});});
-  const seen={};allPieces().filter(p=>p.journal==="ACH").forEach(p=>(p.lignes||[]).forEach(l=>{if(l.tiers&&isFrn(l.compte)&&num(l.credit)>0&&nRef(p.ref)){const k=l.tiers+"|"+nRef(p.ref);(seen[k]=seen[k]||[]).push(p);}}));
+  const seen={};allPieces().filter(p=>p.journal==="ACH").forEach(p=>(p.lignes||[]).forEach(l=>{if(tk(l)&&isFrn(l.compte)&&num(l.credit)>0&&nRef(p.ref)){const k=tk(l)+"|"+nRef(p.ref);(seen[k]=seen[k]||[]).push(p);}}));
   Object.entries(seen).forEach(([k,ps])=>{const u=[...new Set(ps.map(p=>p.id))];if(u.length>1)R.push({k:"bad",t:`Facture ${ps[0].ref} du tiers ${k.split("|")[0]} enregistrée ${u.length} fois (${ps.map(p=>p.numero).join(", ")}).`});});
   S.eng.forEach(e=>(e.liquidations||[]).forEach(q=>{const paid=(e.paiements||[]).filter(p=>nRef(p.facture)===nRef(q.facture)).reduce((s,p)=>s+num(p.montant),0);if(paid>num(q.montant)+0.5)R.push({k:"bad",t:`Engagement ${e.numero} : la facture ${q.facture} a été payée ${fm0(paid)} pour ${fm0(q.montant)} liquidés.`});}));
   allPieces().filter(p=>(p.alertesValidees||[]).length).forEach(p=>R.push({k:"warn",t:`Pièce ${p.journal} ${p.numero} enregistrée malgré une alerte : ${p.alertesValidees[0]}`}));
