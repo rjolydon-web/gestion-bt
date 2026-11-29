@@ -481,7 +481,12 @@ function checkPiece(p){tiAuto(p.lignes);
 /* le libellé de la 1re ligne se recopie sur les lignes suivantes tant qu'on ne les a pas modifiées */
 function libPropag(){const L=S.edit.lignes,f=(L[0]||{}).libelle||"";L.forEach((l,i)=>{if(!i)return;const x=document.getElementById(`l${i}l`);if(!x||x===document.activeElement||x.dataset.auto==="0")return;
   if((x.value===""||x.dataset.auto==="1")&&x.value!==f){x.value=f;l.libelle=f;x.dataset.auto="1";}});}
-function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();tiCells();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
+/* solde automatique : la ligne où l'on entre (ou la ligne ajoutée) reçoit l'écart qui équilibre la pièce, tant qu'on n'y tape pas de montant */
+const balDiff=i=>{const L=S.edit.lignes;let d=0;L.forEach((l,k)=>{if(k!==i)d+=num(l.debit)-num(l.credit);});return Math.round(d*100)/100;};
+function balSet(i){const l=S.edit.lignes[i];if(!l)return;const d=balDiff(i);l.debit=d<0?String(-d):"";l.credit=d>0?String(d):"";
+  const a=document.getElementById(`l${i}d`),b=document.getElementById(`l${i}k`);if(a&&document.activeElement!==a)a.value=l.debit;if(b&&document.activeElement!==b)b.value=l.credit;}
+function balAuto(){const i=S.edit._ab;if(i==null||!S.edit.lignes[i])return;balSet(i);}
+function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();balAuto();tiCells();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
   $("#ptot").innerHTML=`Débit <b>${fm0(tD)}</b> · Crédit <b>${fm0(tC)}</b> · ${ok?'<span class="pill p-ok">Équilibrée</span>':(tD===0&&tC===0)?'<span class="pill p-n">Montants à saisir</span>':`<span class="pill p-bad">Écart ${fm0(tD-tC)}</span>`}`;
   S.edit.lignes.forEach((l,i)=>{if(isAna(l.compte)&&!l.section&&l.codeBudget){const b=budEx().find(x=>x.code===l.codeBudget);const sc=b&&ST2SEC[b.st];const inp=document.getElementById(`l${i}s`);if(sc&&inp&&document.activeElement!==inp){inp.value=sc;l.section=sc;}}});
   S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x&&x.dataset.c!==l.compte){x.dataset.c=l.compte;x.innerHTML=cptLibCell(l.compte,i);}});}
@@ -3803,10 +3808,14 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   on("#newp","click",()=>{S.edit=blankPiece();render();});
   m.querySelectorAll("[data-edit]").forEach(e=>e.addEventListener("click",()=>{const p=(S.pieces[S.jr]||[]).find(x=>x.id===e.dataset.edit);S.edit=JSON.parse(JSON.stringify(p));render();window.scrollTo(0,0);}));
   if(S.edit&&$("#plines")){
-    m.querySelector("[data-keep]").addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.f==="libelle"&&t.id!=="l0l")t.dataset.auto="0";updTotals();});updTotals();
+    m.querySelector("[data-keep]").addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.f==="libelle"&&t.id!=="l0l")t.dataset.auto="0";
+      if(t.dataset&&(t.dataset.f==="debit"||t.dataset.f==="credit")){const tr=t.closest("tr[data-i]");if(tr&&+tr.dataset.i===S.edit._ab){S.edit._ab=null;const o=document.getElementById(`l${tr.dataset.i}${t.dataset.f==="debit"?"k":"d"}`);if(o&&t.value.trim())o.value="";}}updTotals();});
+    m.querySelector("#plines").addEventListener("focusin",e=>{const tr=e.target.closest("tr[data-i]");if(!tr)return;const i=+tr.dataset.i;readForm();const l=S.edit.lignes[i];
+      if(i>0&&l&&!num(l.debit)&&!num(l.credit)&&balDiff(i)!==0){S.edit._ab=i;balSet(i);updTotals();}});
+    updTotals();
     on("#cancelp","click",()=>{S.edit=null;render();});
-    on("#addl","click",()=>{readForm();S.edit.lignes.push({compte:"",tiers:"",libelle:(S.edit.lignes[0]||{}).libelle||"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});force();});
-    m.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{readForm();S.edit.lignes.splice(+b.dataset.del,1);if(!S.edit.lignes.length)S.edit.lignes.push({compte:"",tiers:"",libelle:"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});force();}));
+    on("#addl","click",()=>{readForm();S.edit.lignes.push({compte:"",tiers:"",libelle:(S.edit.lignes[0]||{}).libelle||"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});const i=S.edit.lignes.length-1;if(balDiff(i)!==0){S.edit._ab=i;balSet(i);}force();const x=document.getElementById(`l${i}c`);if(x)x.focus();});
+    m.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{readForm();S.edit._ab=null;S.edit.lignes.splice(+b.dataset.del,1);if(!S.edit.lignes.length)S.edit.lignes.push({compte:"",tiers:"",libelle:"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});force();}));
     on("#autocp","click",()=>{readForm();const j=JOURNAUX.find(x=>x.c===S.edit.journal),L=S.edit.lignes;let row=L.find(l=>l.compte===j.cp&&!num(l.debit)&&!num(l.credit));
       const others=L.filter(l=>l!==row&&l.compte!==j.cp),d=others.reduce((s,l)=>s+num(l.debit),0)-others.reduce((s,l)=>s+num(l.credit),0);
       if(!row){row={compte:j.cp,tiers:"",libelle:"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""};L.push(row);}
