@@ -382,7 +382,7 @@ function vSaisie(){
   return head(`Journal ${j.c} – ${j.l}`,"Une pièce par justificatif (facture, chèque, relevé). L'application refuse une pièce déséquilibrée et exige la ligne du PTA sur les charges et les immobilisations.",
      (canWrite()?`<button class="btn pri" id="newp">Nouvelle pièce</button>`:"")+(()=>{const nb=ps.filter(p=>p.statut!=="Validée").length;return nb&&can("valider")?`<button class="btn" id="jr_valall">Valider les pièces du brouillard (${nb})</button>`:"";})()+(S.isOwner?`<button class="btn" id="jn_new">Nouveau journal</button>`:""))+
   (()=>{const nI=allPieces().filter(p=>p.statut!=="Validée"&&pieceInc(p).length).length;const tg=S.isOwner?` <button class="btn sm" id="sj_strict">${saisieSouple()?"Rétablir le blocage":"Passer en saisie d'urgence"}</button>`:"";
-    return saisieSouple()?`<div class="msg warn" style="margin-bottom:12px"><b>Saisie d'urgence :</b> la ligne du PTA et la section analytique sont facultatives à l'enregistrement. Les pièces concernées sont marquées « À compléter »${nI?` (${nI} actuellement, tous journaux)`:""} et ne peuvent pas être validées tant qu'elles ne sont pas complétées.${tg}</div>`:(tg?`<div class="muted" style="font-size:12px;margin-bottom:12px">Ligne du PTA et section analytique obligatoires.${tg}</div>`:"");})()+
+    return saisieSouple()?`<div class="msg warn" style="margin-bottom:12px"><b>Saisie d'urgence :</b> la ligne du PTA, la section analytique et la fiche d'un nouveau tiers sont facultatives à l'enregistrement. Les pièces concernées sont marquées « À compléter »${nI?` (${nI} actuellement, tous journaux)`:""} et ne peuvent pas être validées tant qu'elles ne sont pas complétées.${tg}</div>`:(tg?`<div class="muted" style="font-size:12px;margin-bottom:12px">Ligne du PTA et section analytique obligatoires.${tg}</div>`:"");})()+
   `<div class="tabs">${tabs}</div>`+jnPanel()+lists()+
   (S.edit?pieceForm():"")+
   `<div class="panel stack"><div class="row" style="justify-content:space-between"><h2>Pièces de l'exercice ${S.ex}</h2><span class="muted">${sol} ${sol?"·":""} Total débit du journal : <b class="eq">${fm0(tD)}</b></span></div>
@@ -450,7 +450,7 @@ function checkPiece(p){tiAuto(p.lignes);
     if(isAna(l.compte)&&!l.section&&!p.reprise&&!saisieSouple())e.push(`Ligne ${n} : la section analytique est obligatoire sur le compte ${l.compte} (activité, structure ou clé de répartition).`);
     if(l.section&&!secLib(l.section))e.push(`Ligne ${n} : section analytique « ${l.section} » inconnue.`);
     if(l.operation){const o=opsA().find(o=>o.code===l.operation);if(!o)e.push(`Ligne ${n} : opération « ${l.operation} » inconnue (créez-la dans Opérations).`);else if(["Annulée","Clôturée"].includes(o.statut)&&!(p.id&&(S.pieces[p.journal]||[]).some(x=>x.id===p.id&&x.lignes.some(z=>z.operation===o.code))))e.push(`Ligne ${n} : l'opération ${o.code} est ${o.statut.toLowerCase()} ; rouvrez-la avant d'y imputer une écriture.`);}
-    if(l.tiers&&!S.tiers.some(t=>t.code===l.tiers))e.push(`Ligne ${n} : tiers « ${l.tiers} » inconnu (créez-le dans Tiers).`);});
+    if(l.tiers&&!S.tiers.some(t=>t.code===l.tiers)&&!saisieSouple())e.push(`Ligne ${n} : tiers « ${l.tiers} » inconnu : choisissez-le dans la liste ou créez-le avec le bouton « + ».`);});
   const tD=L.reduce((s,l)=>s+num(l.debit),0),tC=L.reduce((s,l)=>s+num(l.credit),0);
   if(Math.abs(tD-tC)>0.5)e.push(`Pièce déséquilibrée : débit ${fm0(tD)}, crédit ${fm0(tC)}, écart ${fm0(tD-tC)}.`);
   if(p.id){const rv=S.rap.find(r=>r.valide&&(r.pointees||[]).some(k=>k.startsWith(p.id+"|")));if(rv)e.push(`Pièce pointée dans le rapprochement validé ${rv.compte} ${rv.mois} : rouvrez ce rapprochement avant de la modifier, ou passez une écriture de correction.`);}
@@ -522,7 +522,10 @@ const TI_F=[["nom","Nom ou raison sociale","flex:2 1 260px"],["ifu","N° IFU"],[
 function tiNum(coll,exId,taken){coll=String(coll||"").trim();if(!coll)return "";let n=0;S.tiers.filter(t=>t.id!==exId).map(t=>t.num).concat(taken||[]).forEach(x=>{x=String(x||"");if(x.startsWith(coll)&&x.length===coll.length+4)n=Math.max(n,+x.slice(coll.length)||0);});return coll+String(n+1).padStart(4,"0");}
 const tiOf=c=>S.tiers.find(t=>t.code===c)||null;
 /* compte individuel d'un tiers (ex. 40110001) saisi sur une ligne : le tiers est repris automatiquement */
-function tiAuto(L){(L||[]).forEach(l=>{if(!l.tiers&&l.compte){const t=S.tiers.find(x=>x.num&&String(x.num).toUpperCase()===String(l.compte).toUpperCase());if(t)l.tiers=t.code;}});}
+function tiAuto(L){const U=v=>String(v||"").toUpperCase();(L||[]).forEach(l=>{
+  if(l.tiers&&!tiOf(l.tiers)){const v=U(l.tiers),n=nNom(l.tiers);const t=S.tiers.find(x=>U(x.code)===v||(x.num&&U(x.num)===v))||S.tiers.find(x=>n&&nNom(x.nom)===n);
+    if(t)l.tiers=t.code;else if(v===U(l.compte)||cptIndiv(l.compte))l.tiers="";}
+  if(!l.tiers&&l.compte){const t=S.tiers.find(x=>x.num&&U(x.num)===U(l.compte));if(t)l.tiers=t.code;}});}
 function tiNext(type){const p=(TI_TYPES.find(t=>t[0]===type)||TI_TYPES[0])[1];let n=0;S.tiers.forEach(t=>{const r=new RegExp("^"+p+"(\\d+)$").exec(t.code||"");if(r)n=Math.max(n,+r[1]);});return p+String(n+1).padStart(3,"0");}
 function tiFields(t,px){const F=([k,l,st])=>`<label class="f" for="${px}${k}" ${st?`style="${st}"`:""}>${l}<input id="${px}${k}" value="${esc(t[k]||"")}" ${k==="email"?'type="email"':""}></label>`;
   return `<div class="row"><label class="f" for="${px}type">Type<select id="${px}type">${TI_TYPES.map(([v])=>`<option ${v===(t.type||"Fournisseur")?"selected":""}>${v}</option>`).join("")}</select></label><label class="f" for="${px}code">Code<input id="${px}code" value="${esc(t.code||"")}" ${t.id?"readonly":""}></label>${F(TI_F[0])}<label class="f" for="${px}compte">Compte collectif<input id="${px}compte" list="dl-cpt" value="${esc(t.compte||"4011")}"></label><label class="f" for="${px}num">N° de compte du tiers<input id="${px}num" class="code" value="${esc(t.num||tiNum(t.compte||"4011",t.id))}"></label></div>
@@ -1475,7 +1478,7 @@ function pieceGuard(op,id,data){const bef=id?memDoc("pieces",id):null;
   if(data&&data.statut==="Validée"&&!can("valider"))throw {code:"role",message:"Validation réservée"};}
 /* saisie d'urgence : ligne du PTA et section analytique facultatives (le DAF peut rétablir le blocage) */
 const saisieSouple=()=>!(((S.param||[]).find(x=>x.id==="saisie")||{}).strict);
-const pieceInc=p=>p.reprise?[]:(p.lignes||[]).flatMap((l,i)=>[isBudg(l.compte)&&!l.codeBudget?`ligne ${i+1} : ligne du PTA`:"",isAna(l.compte)&&!l.section?`ligne ${i+1} : section analytique`:""].filter(Boolean));
+const pieceInc=p=>p.reprise?[]:(p.lignes||[]).flatMap((l,i)=>[isBudg(l.compte)&&!l.codeBudget?`ligne ${i+1} : ligne du PTA`:"",isAna(l.compte)&&!l.section?`ligne ${i+1} : section analytique`:"",l.tiers&&!tiOf(l.tiers)?`ligne ${i+1} : tiers « ${l.tiers} » à créer`:""].filter(Boolean));
 const pieceSt=p=>(p.statut!=="Validée"&&pieceInc(p).length?'<span class="pill p-bad" title="'+esc(pieceInc(p).join(" · "))+'">À compléter</span> ':"")+(p.statut==="Validée"?'<span class="pill p-ok">Validée</span>':'<span class="pill p-warn">Brouillard</span>');
 function firstOpenDate(){const t=today();if(t.startsWith(String(S.ex))&&!isClosedM(t.slice(0,7)))return t;for(let k=1;k<=12;k++){const ym=`${S.ex}-${String(k).padStart(2,"0")}`;if(!isClosedM(ym))return ym+"-01";}return "";}
 function pieceView(p){const cp=allPieces().find(x=>x.contrePasse===p.id),orig=p.contrePasse?allPieces().find(x=>x.id===p.contrePasse):null;
