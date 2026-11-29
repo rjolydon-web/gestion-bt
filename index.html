@@ -196,6 +196,14 @@ const today=()=>new Date().toISOString().slice(0,10);
 function toast(t){const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,2600);}
 const allPlan=()=>S.plan.concat(S.planX);
 const cptLib=c=>{const p=allPlan().find(x=>x.c===c);return p?p.l:"";};
+/* comptes à 8 chiffres : rattachement au compte le plus proche du plan (préfixe le plus long) */
+const cptParent=c=>{c=String(c||"");let b=null;allPlan().forEach(p=>{if(p.c.length<c.length&&c.startsWith(p.c)&&(!b||p.c.length>b.c.length))b=p;});return b;};
+function cptNewCheck(c,l){const E=[];if(!/^[1-8]\d{7}$/.test(c))E.push("Le numéro de compte doit comporter exactement 8 chiffres (classe 1 à 8), par exemple 60571000.");
+  else if(allPlan().some(p=>p.c===c))E.push(`Le compte ${c} existe déjà.`);
+  if(!l)E.push("Saisir l'intitulé du compte.");return E;}
+async function cptCreate(c,l){const pa=cptParent(c),d={c,l,t:(pa&&pa.t)||""};await S.db.collection("comptes").add(d);
+  if(!S.planX.some(p=>p.c===c))S.planX.push({id:"_local"+c,...d});return d;}
+const cptLibCell=(c,i)=>{const lb=cptLib(c);if(lb||!c)return esc(lb);return `<span style="color:var(--bad,#C00000)">Compte inconnu</span>${can("saisie")?` <button class="btn sm" data-newc="${i}">Créer</button>`:""}`;};
 const isBudg=c=>{c=String(c);const k=c[0],k2=c.slice(0,2);if(k==="6"){if(k2==="67")return c.startsWith("676");return !["68","69"].includes(k2)&&c.slice(0,3)!=="603";}if(k==="2")return !["28","29"].includes(k2);return false;};
 const budEx=()=>S.budget.filter(b=>b.ex===S.ex);
 const sections=()=>SECTIONS_DEF.concat(S.ana.filter(a=>a.type==="section"));
@@ -387,8 +395,8 @@ function pieceForm(){
   ${p.id?trace((S.pieces[p.journal]||[]).find(x=>x.id===p.id),true):""}${p.ordonnance?`<div class="msg ok">Écriture du paiement de l'ordonnance <b>${esc(p.ordonnance)}</b>.</div>`:""}${p.reprise?'<div class="muted" style="font-size:12px">Pièce reprise de l\'existant : ligne du PTA et section analytique facultatives.</div>':""}
   <div class="tw"><table class="lines"><thead><tr><th>Compte</th><th>Intitulé</th><th>Tiers</th><th>Libellé</th><th class="n">Débit</th><th class="n">Crédit</th><th>Ligne PTA</th><th>Section analytique</th><th>Opération</th><th>N° engagement</th><th></th></tr></thead><tbody id="plines">
   ${p.lignes.map((l,i)=>`<tr data-i="${i}">
-   <td style="min-width:90px"><input id="l${i}c" list="dl-cpt" value="${esc(l.compte)}" data-f="compte"></td>
-   <td class="muted" style="min-width:160px;font-size:12px" id="l${i}lib">${esc(cptLib(l.compte))}</td>
+   <td style="min-width:115px"><input id="l${i}c" list="dl-cpt" inputmode="numeric" value="${esc(l.compte)}" data-f="compte"></td>
+   <td class="muted" style="min-width:160px;font-size:12px" id="l${i}lib">${cptLibCell(l.compte,i)}</td>
    <td style="min-width:80px"><input id="l${i}t" list="dl-tiers" value="${esc(l.tiers)}" data-f="tiers"></td>
    <td style="min-width:200px"><input id="l${i}l" value="${esc(l.libelle)}" data-f="libelle"></td>
    <td style="min-width:120px"><input id="l${i}d" class="num" inputmode="decimal" value="${l.debit===""?"":esc(l.debit)}" data-f="debit"></td>
@@ -402,10 +410,19 @@ function pieceForm(){
   <div class="row" style="justify-content:space-between">
    <div class="row"><button class="btn sm" id="addl">Ajouter une ligne</button>${j.cp?`<button class="btn sm" id="autocp">Équilibrer sur le ${j.cp}</button>`:""}</div>
    <div class="eq" id="ptot"></div></div>
+  ${p.newc?newCptPanel(p.newc):""}
   <div id="perr"></div>
   <div class="row"><button class="btn pri" id="savep">Enregistrer la pièce</button>${p.id?`<button class="btn dang" id="delp">Supprimer la pièce</button>`:""}</div>
   </div>`;
 }
+function newCptPanel(n){const pa=cptParent(n.c);
+  return `<div class="panel stack" style="border-color:var(--accent)"><h2>Nouveau compte (ligne ${n.i+1})</h2>
+  <p class="muted" style="font-size:12px">Le compte est ajouté au plan comptable, partagé avec l'équipe, puis repris sur la ligne. Numérotation à 8 chiffres : compte SYSCOHADA de rattachement complété par des chiffres, par exemple 60571000 ou 60571001 sous le 60571.</p>
+  <div class="row"><label class="f" for="ncp_c">N° de compte (8 chiffres)<input id="ncp_c" inputmode="numeric" maxlength="8" value="${esc(n.c)}"></label>
+   <label class="f" for="ncp_l" style="flex:3 1 260px">Intitulé<input id="ncp_l" value="${esc(n.l||"")}" placeholder="${esc(pa?pa.l:"")}"></label></div>
+  <div class="muted" style="font-size:12px" id="ncp_pa">${pa?`Rattaché au compte <b class="code">${esc(pa.c)}</b> ${esc(pa.l)}${pa.t?` · type Odoo ${esc(pa.t)}`:""}`:"Aucun compte de rattachement trouvé dans le plan : vérifiez la classe et le radical."}</div>
+  <div id="ncp_err"></div>
+  <div class="row"><button class="btn pri" id="ncp_ok">Créer le compte et l'utiliser</button><button class="btn" id="ncp_x">Annuler</button></div></div>`;}
 function readForm(){const p=S.edit;p.date=$("#pdate").value;p.numero=$("#pnum").value.trim();p.ref=$("#pref").value.trim();
   document.querySelectorAll("#plines tr").forEach(tr=>{const i=+tr.dataset.i;tr.querySelectorAll("input").forEach(inp=>{p.lignes[i][inp.dataset.f]=inp.value.trim();});});}
 function checkPiece(p){
@@ -418,7 +435,7 @@ function checkPiece(p){
   const L=p.lignes.filter(l=>l.compte||l.debit||l.credit||l.libelle);
   if(L.length<2)e.push("Une pièce compte au moins deux lignes.");
   L.forEach((l,i)=>{const n=i+1,d=num(l.debit),c=num(l.credit);
-    if(!codes.has(l.compte))e.push(`Ligne ${n} : compte « ${l.compte||"vide"} » absent du plan comptable.`);
+    if(!codes.has(l.compte))e.push(`Ligne ${n} : compte « ${l.compte||"vide"} » absent du plan comptable${l.compte?" (bouton « Créer » à côté du compte pour l'ajouter, 8 chiffres)":""}.`);
     if((d&&c)||(!d&&!c))e.push(`Ligne ${n} : saisir un montant au débit ou au crédit, pas les deux.`);
     if(d<0||c<0)e.push(`Ligne ${n} : montant négatif ; inverser le sens.`);
     if(isBudg(l.compte)&&!l.codeBudget&&!p.reprise)e.push(`Ligne ${n} : la ligne du PTA est obligatoire sur le compte ${l.compte}.`);
@@ -436,7 +453,7 @@ function checkPiece(p){
 function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
   $("#ptot").innerHTML=`Débit <b>${fm0(tD)}</b> · Crédit <b>${fm0(tC)}</b> · ${ok?'<span class="pill p-ok">Équilibrée</span>':(tD===0&&tC===0)?'<span class="pill p-n">Montants à saisir</span>':`<span class="pill p-bad">Écart ${fm0(tD-tC)}</span>`}`;
   S.edit.lignes.forEach((l,i)=>{if(isAna(l.compte)&&!l.section&&l.codeBudget){const b=budEx().find(x=>x.code===l.codeBudget);const sc=b&&ST2SEC[b.st];const inp=document.getElementById(`l${i}s`);if(sc&&inp&&document.activeElement!==inp){inp.value=sc;l.section=sc;}}});
-  S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x)x.textContent=cptLib(l.compte)||(l.compte?"Compte inconnu":"");});}
+  S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x&&x.dataset.c!==l.compte){x.dataset.c=l.compte;x.innerHTML=cptLibCell(l.compte,i);}});}
 async function savePiece(){readForm();const p=S.edit,{e,w,L}=checkPiece(p);
   if(e.length){$("#perr").innerHTML=`<div class="msg bad">${e.map(esc).join("<br>")}</div>`;return;}
   if(w.length&&!p._wok){$("#perr").innerHTML=`<div class="msg warn"><b>Risque de double paiement :</b><br>${w.map(esc).join("<br>")}<br><br><button class="btn sm" id="savepok">J'ai vérifié, ce n'est pas un doublon : enregistrer</button></div>`;
@@ -682,8 +699,8 @@ function xBud(){const r=[["exercice","code","libelle","objectif","structure","co
 
 /* ---------- Plan comptable ---------- */
 function vPlan(){const q=(S.pq||"").toLowerCase(),P=allPlan().filter(p=>!q||(p.c+" "+p.l).toLowerCase().includes(q)).sort((a,b)=>a.c.localeCompare(b.c));
-  return head("Plan comptable","SYSCOHADA révisé, avec les subdivisions propres à BENIN TOURS (comptes à 5 chiffres, à valider). Les comptes ajoutés sont partagés avec l'équipe.")+
-  (canWrite()?`<div class="panel row" data-keep style="margin-bottom:12px"><label class="f" for="nc">Nouveau compte<input id="nc" inputmode="numeric"></label><label class="f" for="nl" style="flex:3 1 260px">Intitulé<input id="nl"></label><button class="btn pri" id="savec">Ajouter le compte</button></div>`:"")+
+  return head("Plan comptable","SYSCOHADA révisé, avec les subdivisions propres à BENIN TOURS Les nouveaux comptes se créent à 8 chiffres (radical SYSCOHADA complété, par exemple 60571000), ici ou directement pendant la saisie des pièces ; ils sont partagés avec l'équipe.")+
+  (canWrite()?`<div class="panel row" data-keep style="margin-bottom:12px"><label class="f" for="nc">Nouveau compte (8 chiffres)<input id="nc" inputmode="numeric" maxlength="8"></label><label class="f" for="nl" style="flex:3 1 260px">Intitulé<input id="nl"></label><button class="btn pri" id="savec">Ajouter le compte</button></div>`:"")+
   `<div class="panel" style="margin-bottom:12px"><label class="f" for="pq">Rechercher<input id="pq" value="${esc(S.pq||"")}"></label></div>
   <div class="tw"><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Type Odoo</th><th></th></tr></thead><tbody>${P.map(p=>`<tr><td class="code">${p.c}</td><td>${esc(p.l)}</td><td class="muted code">${esc(p.t||"")}</td><td>${p.id?'<span class="pill p-n">Ajouté</span>':""}</td></tr>`).join("")}</tbody></table></div>`;}
 
@@ -3642,6 +3659,14 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
       if(!row){row={compte:j.cp,tiers:"",libelle:"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""};L.push(row);}
       row.debit=d<0?String(-d):"";row.credit=d>0?String(d):"";if(!row.libelle)row.libelle=(others[0]||{}).libelle||"";force();});
     on("#savep","click",savePiece);
+    m.querySelector("[data-keep]").addEventListener("click",e=>{const b=e.target.closest("[data-newc]");if(!b)return;readForm();const i=+b.dataset.newc;S.edit.newc={i,c:(S.edit.lignes[i]||{}).compte||"",l:""};force();const f=$("#ncp_l");if(f)(/^\d{8}$/.test(S.edit.newc.c)?f:$("#ncp_c")).focus();});
+    on("#ncp_c","input",()=>{const pa=cptParent($("#ncp_c").value.trim()),x=$("#ncp_pa");if(x)x.innerHTML=pa?`Rattaché au compte <b class="code">${esc(pa.c)}</b> ${esc(pa.l)}${pa.t?` · type Odoo ${esc(pa.t)}`:""}`:"Aucun compte de rattachement trouvé dans le plan : vérifiez la classe et le radical.";const l=$("#ncp_l");if(l)l.placeholder=pa?pa.l:"";});
+    on("#ncp_x","click",()=>{readForm();delete S.edit.newc;force();});
+    on("#ncp_ok","click",async e=>{const n=S.edit.newc,c=$("#ncp_c").value.trim(),l=$("#ncp_l").value.trim(),E=cptNewCheck(c,l);
+      if(E.length){$("#ncp_err").innerHTML=`<div class="msg bad">${E.map(esc).join("<br>")}</div>`;return;}
+      e.target.disabled=true;readForm();
+      try{await cptCreate(c,l);if(S.edit.lignes[n.i])S.edit.lignes[n.i].compte=c;delete S.edit.newc;toast(`Compte ${c} ajouté au plan comptable`);force();}
+      catch(x){e.target.disabled=false;$("#ncp_err").innerHTML=`<div class="msg bad">Création refusée (${esc(x.code||"")}) : ${esc(x.message||"")}</div>`;}});
     on("#delp","click",async e=>{const b=e.target,pid=S.edit.id,rv=S.rap.find(r=>r.valide&&(r.pointees||[]).some(k=>k.startsWith(pid+"|")));if(rv){$("#perr").innerHTML=`<div class="msg bad">Cette pièce est pointée dans le rapprochement validé ${esc(rv.compte)} ${esc(rv.mois)} : rouvrez-le d'abord, ou passez une écriture de contre-passation.</div>`;return;}if(b.dataset.c!=="1"){b.dataset.c="1";b.textContent="Confirmer la suppression";return;}
       try{await S.db.collection("pieces").doc(S.edit.id).delete();toast("Pièce supprimée");S.edit=null;render();}catch(x){toast("Suppression refusée");}});
   }
@@ -3728,8 +3753,8 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   on("#xord","click",xOrd);on("#xpay","click",xPay);on("#xaud2","click",()=>{location.hash="journal";});on("#xops","click",xOps);on("#xmis","click",xMis);
   // plan
   on("#pq","input",e=>{S.pq=e.target.value;clearTimeout(bind.t);bind.t=setTimeout(()=>{force();const x=$("#pq");if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length);}},250);});
-  on("#savec","click",async()=>{const c=$("#nc").value.trim(),l=$("#nl").value.trim();if(!/^[1-8]\d{1,7}$/.test(c)||!l){toast("Compte de 2 à 8 chiffres et intitulé requis");return;}
-    if(allPlan().some(p=>p.c===c)){toast("Ce compte existe déjà");return;}try{await S.db.collection("comptes").add({c,l,t:""});toast("Compte ajouté");}catch(x){toast("Refusé");}});
+  on("#savec","click",async()=>{const c=$("#nc").value.trim(),l=$("#nl").value.trim();const E=cptNewCheck(c,l);if(E.length){toast(E[0]);return;}
+    try{await cptCreate(c,l);toast(`Compte ${c} ajouté`);$("#nc").value="";$("#nl").value="";force();}catch(x){toast("Refusé");}});
 }
 function force(){const m=$("#main");m.dataset.view="";render();}
 boot();
