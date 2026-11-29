@@ -2994,7 +2994,7 @@ function paieAgent(a,ym,vars,P,stc){const d1=ym+"-01",eom=ymEom(ym),reg=a.regime
   const dv=num(P.j30)>0?num(P.j30):30;z.depart=!!(a.sortie&&a.sortie>=d1&&a.sortie<=eom);
   if(z.depart&&cgElig(a)){const o=stc&&stc[a.mat],j=o&&o.jours!==undefined&&o.jours!==null&&o.jours!==""?num(o.jours):Math.max(0,cgSolde(a,a.sortie).solde);z.cgJ=Math.max(0,j);z.cgNet=R0(z.netC/dv*z.cgJ);}
   const pe=Math.max(0,z.prorata-z.abs/ymDays(ym));
-  if((z.prorata<0.999||z.cgJ>0)&&!(bi>0)){/* mois incomplet ou solde de tout compte : le net contractuel est proratisé, puis le brut est reconstitué sur le net total (salaire + congés), comme le fait la comptabilité */
+  if(z.prorata<0.999||z.cgJ>0){/* mois incomplet ou solde de tout compte : le net contractuel est proratisé, puis le brut est reconstitué sur le net total (salaire + congés), comme le fait la comptabilité */
     z.netSal=R0(z.netC*pe);const t=z.netSal+z.cgNet,B=ex?t:grossUp(t,P);z.cg=t>0?R0(B*z.cgNet/t):0;z.base=B-z.cg;z.netM=true;}
   else{z.base=R0(Math.max(0,z.brutBase*pe));z.netSal=z.base;z.cg=R0(z.brutBase/dv*z.cgJ);}
   z.brut=z.base+z.cg+z.indF+z.primes;z.cnssS=ex?0:R0(z.brut*P.cnssS);z.its=ex?0:R0(itsCalc(z.brut,P));z.nonImp=R0(num(a.indNonImp)*z.prorata+V("nonimp"));z.av=R0(V("av"));z.autre=R0(V("autre"));z.trt=R0(V("trt"));
