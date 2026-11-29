@@ -196,6 +196,9 @@ const pct=v=>isFinite(v)?(v*100).toFixed(1).replace(".",",")+" %":"–";
 const num=s=>{if(s===""||s==null)return 0;const v=parseFloat(String(s).replace(/\s/g,"").replace(",","."));return isFinite(v)?v:0;};
 const dfr=d=>d?d.split("-").reverse().join("/"):"";
 const today=()=>new Date().toISOString().slice(0,10);
+/* champs de montant : chiffres, espaces, virgule ou point décimal, signe moins en tête ; toute lettre est refusée à la frappe et au collage */
+document.addEventListener("input",e=>{const t=e.target;if(!t||!t.matches||!t.matches('input.num,input[inputmode="decimal"]')||t.disabled||t.readOnly)return;
+  const v=t.value,c=v.replace(/[^0-9\s,.\-\u00a0\u202f]/g,"").replace(/(?!^)-/g,"");if(c===v)return;const p=(t.selectionStart||0)-(v.length-c.length);t.value=c;try{t.setSelectionRange(Math.max(0,p),Math.max(0,p));}catch(x){}},true);
 function toast(t){const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,2600);}
 /* plan de base + comptes partagés ; un document de « comptes » portant un n° du plan de base le modifie (intitulé, type) */
 let _apK=null,_apV=[];const allPlan=()=>{if(_apK&&_apK[0]===S.plan&&_apK[1]===S.planX&&_apK[2]===S.plan.length&&_apK[3]===S.planX.length)return _apV;
