@@ -193,10 +193,6 @@ const nf=new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0});
 const fm=v=>{v=Math.round(+v||0);return v===0?"–":nf.format(v).replace(/ | /g," ");};
 const fm0=v=>nf.format(Math.round(+v||0)).replace(/ | /g," ");
 const pct=v=>isFinite(v)?(v*100).toFixed(1).replace(".",",")+" %":"–";
-/* champs de montant (class="num" ou clavier numérique) : seuls chiffres, espaces, séparateur décimal et signe moins en tête sont acceptés */
-const numClean=v=>{let o=String(v).replace(/[^0-9\s.,\-]/g,"");return o.replace(/(?!^)-/g,"").replace(/^(\s*)-/,"$1-");};
-document.addEventListener("input",e=>{const x=e.target;if(!x||x.tagName!=="INPUT"||x.type==="date"||!(x.classList.contains("num")||/^(decimal|numeric)$/.test(x.getAttribute("inputmode")||"")))return;
-  const v=x.value,c=numClean(v);if(c===v)return;const p=x.selectionStart,k=p==null?null:p-(v.slice(0,p).length-numClean(v.slice(0,p)).length);x.value=c;if(k!=null)try{x.setSelectionRange(k,k);}catch(_){}},true);
 const num=s=>{if(s===""||s==null)return 0;const v=parseFloat(String(s).replace(/\s/g,"").replace(",","."));return isFinite(v)?v:0;};
 const dfr=d=>d?d.split("-").reverse().join("/"):"";
 const today=()=>new Date().toISOString().slice(0,10);
