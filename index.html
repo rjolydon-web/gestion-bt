@@ -525,7 +525,12 @@ function vBalance(){const from=S.bf||`${S.ex}-01-01`,to=S.bt||`${S.ex}-12-31`;le
    <span class="pill ${ok?"p-ok":"p-bad"}">${ok?"Balance équilibrée":"Balance déséquilibrée"}</span></div>
   <div class="grid g4" style="margin-bottom:16px">${cl.map(([k,l])=>`<div class="panel kpi"><div class="lab">Classe ${k} · ${l}</div><div class="val" style="font-size:17px">${fm0(netPrefix(m,[k]))}</div></div>`).join("")}</div>
   <div class="tw"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">Solde avant période</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde débiteur</th><th class="n">Solde créditeur</th></tr></thead><tbody>
-  ${R.map(r=>`<tr class="click" data-gl="${r.c}"><td class="code">${r.c}</td><td>${esc(r.l)}</td><td class="n">${fm(r.a)}</td><td class="n">${fm(r.d)}</td><td class="n">${fm(r.k)}</td><td class="n">${fm(r.sd)}</td><td class="n">${fm(r.sc)}</td></tr>`).join("")}
+  ${(()=>{/* regroupement : sous-comptes créés (8 caractères) totalisés sur leur compte de rattachement */
+    const G={};R.forEach(r=>{if(String(r.c).length>=8){const pa=cptParent(r.c);if(pa)G[pa.c]=pa.l;}});
+    const row=r=>`<tr class="click" data-gl="${r.c}"><td class="code">${r.c}</td><td>${esc(r.l)}</td><td class="n">${fm(r.a)}</td><td class="n">${fm(r.d)}</td><td class="n">${fm(r.k)}</td><td class="n">${fm(r.sd)}</td><td class="n">${fm(r.sc)}</td></tr>`;
+    const sub=(c,l)=>{const X=R.filter(r=>String(r.c).startsWith(c)),t=X.reduce((t,r)=>(t.a+=r.a,t.d+=r.d,t.k+=r.k,t),{a:0,d:0,k:0}),so=t.a+t.d-t.k;
+      return `<tr class="tot" style="font-size:12px"><td class="code">${c}</td><td>Total ${esc(l)} (avec ses sous-comptes)</td><td class="n">${fm(t.a)}</td><td class="n">${fm(t.d)}</td><td class="n">${fm(t.k)}</td><td class="n">${fm(so>0?so:0)}</td><td class="n">${fm(so<0?-so:0)}</td></tr>`;};
+    let h="";R.forEach((r,i)=>{h+=row(r);Object.keys(G).forEach(c=>{if(String(r.c).startsWith(c)&&!(R[i+1]&&String(R[i+1].c).startsWith(c)))h+=sub(c,G[c]);});});return h;})()}
   <tr class="tot"><td></td><td>Totaux</td><td class="n">${fm(T.a)}</td><td class="n">${fm(T.d)}</td><td class="n">${fm(T.k)}</td><td class="n">${fm(T.sd)}</td><td class="n">${fm(T.sc)}</td></tr></tbody></table></div>
   ${R.length?"":`<div class="empty">Aucun compte mouvementé sur la période.</div>`}`;
 }
