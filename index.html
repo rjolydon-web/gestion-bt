@@ -206,7 +206,15 @@ function cptNewCheck(c,l){const E=[];if(!/^[1-8][0-9A-Z]{7}$/.test(c))E.push("Le
 /* type Odoo : celui du compte de rattachement, sinon celui d'un compte voisin de même radical (ex. 411… → 4111) */
 const cptType=c=>{const pa=cptParent(c);if(pa&&pa.t)return pa.t;for(let k=Math.min(c.length-1,5);k>=2;k--){const v=allPlan().find(p=>p.t&&p.c.startsWith(c.slice(0,k)));if(v)return v.t;}return "";};
 async function cptCreate(c,l){const d={c,l,t:cptType(c)};await S.db.collection("comptes").add(d);
-  if(!S.planX.some(p=>p.c===c))S.planX.push({id:"_local"+c,...d});return d;}
+  if(!S.planX.some(p=>p.c===c))S.planX.push({id:"_local"+c,...d});await cptTiersEnsure(c,l);return d;}
+/* un sous-compte de tiers (classe 4, 8 caractères) EST le tiers : sa fiche porte le même code et le même n° de compte */
+const cptTiersOf=c=>{const t=S.tiers.find(x=>x.code===c||(x.num&&String(x.num).toUpperCase()===c));return t?t.code:"";};
+async function cptTiersEnsure(c,l){if(!(/^4/.test(c)&&c.length>=8)||cptTiersOf(c))return;const pa=cptParent(c),type=ncpTyDef(c);
+  const t={type,code:c,nom:l||c,compte:pa?pa.c:c.slice(0,4),num:c};const d={};["type","code","nom","compte","num"].concat(TI_F.map(f=>f[0])).forEach(k=>d[k]=t[k]||"");
+  await S.db.collection("tiers").doc("cpt_"+c).set(d);if(!S.tiers.some(x=>x.code===c))S.tiers.push({id:"cpt_"+c,...d});}
+/* sous-comptes de tiers déjà créés sans fiche : fiche créée une fois les deux listes chargées */
+let _stBusy=false;async function syncSubTiers(){if(_stBusy||!S.db||!S._tiersOk||!S._cptOk||!(can("saisie")||can("tiers")))return;_stBusy=true;
+  try{for(const p of (S.planX||[]))if(p.c&&!String(p.id).startsWith("_local"))await cptTiersEnsure(String(p.c).toUpperCase(),p.l);}catch(e){}_stBusy=false;}
 const cptLibCell=(c,i)=>{const lb=cptLib(c);if(lb||!c)return esc(lb);return `<span style="color:var(--bad,#C00000)">Compte inconnu</span>${can("saisie")?` <button class="btn sm" data-newc="${i}">Créer</button>`:""}`;};
 const isBudg=c=>{c=String(c);const k=c[0],k2=c.slice(0,2);if(k==="6"){if(k2==="67")return c.startsWith("676");return !["68","69"].includes(k2)&&c.slice(0,3)!=="603";}if(k==="2")return !["28","29"].includes(k2);return false;};
 const budEx=()=>S.budget.filter(b=>b.ex===S.ex);
@@ -292,7 +300,7 @@ function subscribe(){
   S.unsub.push(db.collection("rapprochements").where("exercice","==",S.ex).limit(500).onSnapshot(s=>{S.rap=s.docs.map(d=>({id:d.id,...d.data()}));render();},err));
   S.unsub.push(db.collection("budgetmods").where("exercice","==",S.ex).limit(1000).onSnapshot(s=>{S.mods=s.docs.map(d=>({id:d.id,...d.data()}));render();},err));
   if(!subscribe.once){subscribe.once=true;
-    db.collection("tiers").limit(1000).onSnapshot(s=>{S.tiers=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.code.localeCompare(b.code));render();},err);
+    db.collection("tiers").limit(1000).onSnapshot(s=>{S.tiers=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.code||"").localeCompare(String(b.code||"")));S._tiersOk=true;render();syncSubTiers();},err);
     db.collection("operations").limit(1000).onSnapshot(s=>{S.ops=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
     db.collection("parametres").limit(50).onSnapshot(s=>{S.param=s.docs.map(d=>({id:d.id,...d.data()}));syncJournaux();render();},err);
     db.collection("clotures").limit(500).onSnapshot(s=>{S.clot=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
@@ -300,7 +308,7 @@ function subscribe(){
     db.collection("sauvegardes").orderBy("le","desc").limit(20).onSnapshot(s=>{S.bkAll=s.docs.map(d=>({id:d.id,...d.data()}));S.bk=S.bkAll.filter(x=>x.format!=="restauration");S.bkLoaded=true;render();},()=>{S.bkLoaded=true;});
     db.collection("missions").limit(1000).onSnapshot(s=>{S.mis=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
     db.collection("analytique").limit(1000).onSnapshot(s=>{S.ana=s.docs.map(d=>({id:d.id,...d.data()}));render();},err);
-    db.collection("comptes").limit(1000).onSnapshot(s=>{S.planX=s.docs.map(d=>({id:d.id,...d.data()}));syncTreso();render();},err);
+    db.collection("comptes").limit(1000).onSnapshot(s=>{S.planX=s.docs.map(d=>({id:d.id,...d.data()}));S._cptOk=true;syncTreso();render();syncSubTiers();},err);
     db.collection("personnel").limit(1000).onSnapshot(s=>{S.pers=s.docs.map(d=>({id:d.id,...d.data()}));S.persOk=true;agSync();render();},()=>{});
     S.rawDb.collection("agents").limit(1000).onSnapshot(s=>{S.agents=s.docs.map(d=>({id:d.id,...d.data()}));S.agOk=true;if(!S.isOwner){if(!S.persOk)S.pers=S.agents;}else agSync();render();},()=>{});
     db.collection("immobilisations").limit(1000).onSnapshot(s=>{S.immo=s.docs.map(d=>({id:d.id,...d.data()}));render();},()=>{});
@@ -423,12 +431,6 @@ function pieceForm(){
 }
 /* sous-compte de tiers (classe 4) : rattachement à un tiers existant ou création du tiers en même temps */
 const ncpTyDef=c=>/^40/.test(c)?"Fournisseur":/^41/.test(c)?"Client":/^42/.test(c)?"Personnel":/^4[3-5]/.test(c)?"État / organisme":/^46/.test(c)?"Administrateur":"Autre";
-function ncpTiers(n){const tm=n.tm||(/^4[01]/.test(n.c)?"new":"none");
-  return `<div class="stack" style="border-top:1px solid var(--line);padding-top:10px"><b>Tiers de ce compte</b>
-  <div class="row"><label class="f" for="ncp_tm">Rattachement<select id="ncp_tm"><option value="new" ${tm==="new"?"selected":""}>Créer le tiers maintenant</option><option value="ex" ${tm==="ex"?"selected":""}>Tiers déjà enregistré</option><option value="none" ${tm==="none"?"selected":""}>Aucun tiers</option></select></label>
-  ${tm==="ex"?`<label class="f" for="ncp_tc" style="flex:2 1 240px">Tiers (code ou nom)<input id="ncp_tc" list="dl-tiers" value="${esc(n.tc||"")}"></label>`:""}
-  ${tm==="new"?`<label class="f" for="ncp_tt">Type<select id="ncp_tt">${TI_TYPES.map(([v])=>`<option ${v===(n.tt||ncpTyDef(n.c))?"selected":""}>${v}</option>`).join("")}</select></label><label class="f" for="ncp_tn" style="flex:2 1 240px">Nom ou raison sociale<input id="ncp_tn" value="${esc(n.tn||"")}" placeholder="Reprend l'intitulé du compte si vide"></label>`:""}</div>
-  <div class="muted" style="font-size:12px">${tm==="none"?"Le sous-compte vaut tiers à lui seul.":"Le sous-compte devient le n° de compte du tiers : le tiers est repris automatiquement sur chaque ligne. IFU, adresse et banque se complètent ensuite dans Tiers."}</div></div>`;}
 function ncpRead(){const n=S.edit&&S.edit.newc;if(!n)return;const g=id=>{const x=$(id);return x?x.value.trim():undefined;};
   const c=g("#ncp_c"),l=g("#ncp_l"),tm=g("#ncp_tm"),tc=g("#ncp_tc"),tt=g("#ncp_tt"),tn=g("#ncp_tn");
   if(c!==undefined)n.c=c.toUpperCase();if(l!==undefined)n.l=l;if(tm!==undefined)n.tm=tm;if(tc!==undefined)n.tc=tc;if(tt!==undefined)n.tt=tt;if(tn!==undefined)n.tn=tn;}
@@ -438,7 +440,7 @@ function newCptPanel(n){const pa=cptParent(n.c);
   <div class="row"><label class="f" for="ncp_c">N° de compte (8 caractères)<input id="ncp_c" maxlength="8" style="text-transform:uppercase" value="${esc(String(n.c).toUpperCase())}"></label>
    <label class="f" for="ncp_l" style="flex:3 1 260px">Intitulé<input id="ncp_l" value="${esc(n.l||"")}" placeholder="${esc(pa?pa.l:"")}"></label></div>
   <div class="muted" style="font-size:12px" id="ncp_pa">${pa?`Rattaché au compte <b class="code">${esc(pa.c)}</b> ${esc(pa.l)}${pa.t?` · type Odoo ${esc(pa.t)}`:""}`:"Aucun compte de rattachement trouvé dans le plan : vérifiez la classe et le radical."}</div>
-  ${/^4/.test(n.c)?ncpTiers(n):""}
+  ${/^4/.test(n.c)?`<div class="muted" style="font-size:12px">Compte de tiers : le sous-compte est le tiers. Sa fiche est créée automatiquement dans Tiers (code ${esc(String(n.c).toUpperCase()||"…")}, nom = intitulé) ; IFU, adresse et banque se complètent ensuite dans Tiers.</div>`:""}
   <div id="ncp_err"></div>
   <div class="row"><button class="btn pri" id="ncp_ok">Créer le compte et l'utiliser</button><button class="btn" id="ncp_x">Annuler</button></div></div>`;}
 function readForm(){const p=S.edit;p.date=$("#pdate").value;p.numero=$("#pnum").value.trim();p.ref=$("#pref").value.trim();
@@ -3695,20 +3697,14 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
       row.debit=d<0?String(-d):"";row.credit=d>0?String(d):"";if(!row.libelle)row.libelle=(others[0]||{}).libelle||"";force();});
     on("#savep","click",savePiece);
     m.querySelector("[data-keep]").addEventListener("click",e=>{const b=e.target.closest("[data-newc]");if(!b)return;readForm();const i=+b.dataset.newc;S.edit.newc={i,c:(S.edit.lignes[i]||{}).compte||"",l:""};force();const f=$("#ncp_l");if(f)(/^[1-8][0-9A-Z]{7}$/i.test(S.edit.newc.c)?f:$("#ncp_c")).focus();});
-    on("#ncp_tm","change",()=>{readForm();ncpRead();force();});
+    
     on("#ncp_c","change",()=>{const was=/^4/.test(S.edit.newc.c);readForm();ncpRead();if(was!==/^4/.test(S.edit.newc.c))force();});
     on("#ncp_c","input",()=>{const pa=cptParent($("#ncp_c").value.trim().toUpperCase()),x=$("#ncp_pa");if(x)x.innerHTML=pa?`Rattaché au compte <b class="code">${esc(pa.c)}</b> ${esc(pa.l)}${pa.t?` · type Odoo ${esc(pa.t)}`:""}`:"Aucun compte de rattachement trouvé dans le plan : vérifiez la classe et le radical.";const l=$("#ncp_l");if(l)l.placeholder=pa?pa.l:"";});
     on("#ncp_x","click",()=>{readForm();delete S.edit.newc;force();});
     on("#ncp_ok","click",async e=>{ncpRead();const n=S.edit.newc,c=n.c,l=n.l||"",E=cptNewCheck(c,l);
-      const t4=/^4/.test(c),tm=t4?(n.tm||(/^4[01]/.test(c)?"new":"none")):"none";let tEx=null;
-      if(t4&&tm==="ex"){const L=[{tiers:n.tc||"",compte:""}];tiAuto(L);tEx=L[0].tiers&&tiOf(L[0].tiers);if(!tEx)E.push(`Tiers « ${n.tc||""} » introuvable : choisissez-le dans la liste, ou choisissez « Créer le tiers maintenant ».`);}
-      if(t4&&tm==="new"&&!(n.tn||l))E.push("Saisir le nom du tiers.");
       if(E.length){$("#ncp_err").innerHTML=`<div class="msg bad">${E.map(esc).join("<br>")}</div>`;return;}
       e.target.disabled=true;readForm();
-      try{await cptCreate(c,l);const pa=cptParent(c),coll=pa?pa.c:c.slice(0,4);let tcode="";
-        if(tEx){await tiSave({...tEx,compte:tEx.compte&&c.startsWith(tEx.compte)?tEx.compte:coll,num:c});tcode=tEx.code;}
-        else if(t4&&tm==="new"){const type=n.tt||ncpTyDef(c),t={type,code:tiNext(type),nom:n.tn||l,compte:coll,num:c};await tiSave(t);if(!S.tiers.some(x=>x.code===t.code))S.tiers.push({...t});tcode=t.code;}
-        if(S.edit.lignes[n.i]){S.edit.lignes[n.i].compte=c;if(tcode)S.edit.lignes[n.i].tiers=tcode;}delete S.edit.newc;toast(`Compte ${c} ajouté au plan comptable${tcode?` · tiers ${tcode} rattaché`:""}`);force();}
+      try{await cptCreate(c,l);const tcode=cptTiersOf(c);if(S.edit.lignes[n.i]){S.edit.lignes[n.i].compte=c;if(tcode)S.edit.lignes[n.i].tiers=tcode;}delete S.edit.newc;toast(`Compte ${c} ajouté au plan comptable${tcode?` · fiche tiers ${tcode} créée`:""}`);force();}
       catch(x){e.target.disabled=false;$("#ncp_err").innerHTML=`<div class="msg bad">Création refusée (${esc(x.code||"")}) : ${esc(x.message||"")}</div>`;}});
     on("#delp","click",async e=>{const b=e.target,pid=S.edit.id,rv=S.rap.find(r=>r.valide&&(r.pointees||[]).some(k=>k.startsWith(pid+"|")));if(rv){$("#perr").innerHTML=`<div class="msg bad">Cette pièce est pointée dans le rapprochement validé ${esc(rv.compte)} ${esc(rv.mois)} : rouvrez-le d'abord, ou passez une écriture de contre-passation.</div>`;return;}if(b.dataset.c!=="1"){b.dataset.c="1";b.textContent="Confirmer la suppression";return;}
       try{await S.db.collection("pieces").doc(S.edit.id).delete();toast("Pièce supprimée");S.edit=null;render();}catch(x){toast("Suppression refusée");}});
