@@ -1,4 +1,5 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}td[data-tm="hide"]>*,td[data-tm="sub"]>*:not(.tmx){display:none!important}td[data-tm="show"]>.tmx{display:none}
+</style></head><body>
 <title>BENIN TOURS Gestion</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
 <style>
@@ -413,7 +414,7 @@ function pieceForm(){
   ${p.lignes.map((l,i)=>`<tr data-i="${i}">
    <td style="min-width:115px"><input id="l${i}c" list="dl-cpt" style="text-transform:uppercase" value="${esc(l.compte)}" data-f="compte"></td>
    <td class="muted" style="min-width:160px;font-size:12px" id="l${i}lib">${cptLibCell(l.compte,i)}</td>
-   <td style="min-width:80px"><input id="l${i}t" list="dl-tiers" value="${esc(l.tiers)}" data-f="tiers"></td>
+   <td style="min-width:80px" id="l${i}tc" data-tm="${tiMode(l)}"><input id="l${i}t" list="dl-tiers" value="${esc(l.tiers)}" data-f="tiers"><span class="tmx muted" style="font-size:12px">${tiMode(l)==="sub"?"le compte est le tiers":""}</span></td>
    <td style="min-width:200px"><input id="l${i}l" value="${esc(l.libelle)}" data-f="libelle" ${i&&l.libelle&&l.libelle===(p.lignes[0]||{}).libelle?'data-auto="1"':""}></td>
    <td style="min-width:120px"><input id="l${i}d" class="num" inputmode="decimal" value="${l.debit===""?"":esc(l.debit)}" data-f="debit"></td>
    <td style="min-width:120px"><input id="l${i}k" class="num" inputmode="decimal" value="${l.credit===""?"":esc(l.credit)}" data-f="credit"></td>
@@ -436,6 +437,10 @@ const ncpTyDef=c=>/^40/.test(c)?"Fournisseur":/^41/.test(c)?"Client":/^42/.test(
 function ncpRead(){const n=S.edit&&S.edit.newc;if(!n)return;const g=id=>{const x=$(id);return x?x.value.trim():undefined;};
   const c=g("#ncp_c"),l=g("#ncp_l"),tm=g("#ncp_tm"),tc=g("#ncp_tc"),tt=g("#ncp_tt"),tn=g("#ncp_tn");
   if(c!==undefined)n.c=c.toUpperCase();if(l!==undefined)n.l=l;if(tm!==undefined)n.tm=tm;if(tc!==undefined)n.tc=tc;if(tt!==undefined)n.tt=tt;if(tn!==undefined)n.tn=tn;}
+/* colonne Tiers : saisie seulement sur un compte de tiers général (classe 4) ; un sous-compte de tiers est lui-même le tiers */
+const tiMode=l=>{const c=String(l.compte||"");return /^4/.test(c)?(cptIndiv(c)||(c.length>=8&&S.tiers.some(t=>t.code===c)))?"sub":"show":"hide";};
+function tiCells(){(S.edit.lignes||[]).forEach((l,i)=>{const td=document.getElementById(`l${i}tc`);if(!td)return;const m=tiMode(l);if(td.dataset.tm===m)return;td.dataset.tm=m;
+  const x=td.querySelector(".tmx");if(x)x.textContent=m==="sub"?"le compte est le tiers":"";if(m==="hide"){const inp=document.getElementById(`l${i}t`);if(inp&&inp.value){inp.value="";l.tiers="";}}});}
 function newCptPanel(n){const pa=cptParent(n.c);
   return `<div class="panel stack" style="border-color:var(--accent)"><h2>Nouveau compte (ligne ${n.i+1})</h2>
   <p class="muted" style="font-size:12px">Le compte est ajouté au plan comptable, partagé avec l'équipe, puis repris sur la ligne. Numérotation sur 8 caractères : compte SYSCOHADA de rattachement complété par des chiffres ou des lettres, par exemple 60571000 sous le 60571, ou 4111CL01 sous le 4111.</p>
@@ -476,7 +481,7 @@ function checkPiece(p){tiAuto(p.lignes);
 /* le libellé de la 1re ligne se recopie sur les lignes suivantes tant qu'on ne les a pas modifiées */
 function libPropag(){const L=S.edit.lignes,f=(L[0]||{}).libelle||"";L.forEach((l,i)=>{if(!i)return;const x=document.getElementById(`l${i}l`);if(!x||x===document.activeElement||x.dataset.auto==="0")return;
   if((x.value===""||x.dataset.auto==="1")&&x.value!==f){x.value=f;l.libelle=f;x.dataset.auto="1";}});}
-function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
+function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();tiCells();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
   $("#ptot").innerHTML=`Débit <b>${fm0(tD)}</b> · Crédit <b>${fm0(tC)}</b> · ${ok?'<span class="pill p-ok">Équilibrée</span>':(tD===0&&tC===0)?'<span class="pill p-n">Montants à saisir</span>':`<span class="pill p-bad">Écart ${fm0(tD-tC)}</span>`}`;
   S.edit.lignes.forEach((l,i)=>{if(isAna(l.compte)&&!l.section&&l.codeBudget){const b=budEx().find(x=>x.code===l.codeBudget);const sc=b&&ST2SEC[b.st];const inp=document.getElementById(`l${i}s`);if(sc&&inp&&document.activeElement!==inp){inp.value=sc;l.section=sc;}}});
   S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x&&x.dataset.c!==l.compte){x.dataset.c=l.compte;x.innerHTML=cptLibCell(l.compte,i);}});}
