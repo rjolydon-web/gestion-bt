@@ -400,7 +400,7 @@ function pieceForm(){
    <td style="min-width:115px"><input id="l${i}c" list="dl-cpt" style="text-transform:uppercase" value="${esc(l.compte)}" data-f="compte"></td>
    <td class="muted" style="min-width:160px;font-size:12px" id="l${i}lib">${cptLibCell(l.compte,i)}</td>
    <td style="min-width:80px"><input id="l${i}t" list="dl-tiers" value="${esc(l.tiers)}" data-f="tiers"></td>
-   <td style="min-width:200px"><input id="l${i}l" value="${esc(l.libelle)}" data-f="libelle"></td>
+   <td style="min-width:200px"><input id="l${i}l" value="${esc(l.libelle)}" data-f="libelle" ${i&&l.libelle&&l.libelle===(p.lignes[0]||{}).libelle?'data-auto="1"':""}></td>
    <td style="min-width:120px"><input id="l${i}d" class="num" inputmode="decimal" value="${l.debit===""?"":esc(l.debit)}" data-f="debit"></td>
    <td style="min-width:120px"><input id="l${i}k" class="num" inputmode="decimal" value="${l.credit===""?"":esc(l.credit)}" data-f="credit"></td>
    <td style="min-width:100px"><input id="l${i}b" list="dl-bud" value="${esc(l.codeBudget)}" data-f="codeBudget"></td>
@@ -435,7 +435,7 @@ function checkPiece(p){tiAuto(p.lignes);
   else if((S.pieces[p.journal]||[]).some(x=>x.numero===p.numero&&x.id!==p.id))e.push(`Le n° ${p.numero} existe déjà dans ce journal.`);
   if(p.date&&isClosedM(p.date.slice(0,7)))e.push(`Le mois de ${ymLib(p.date.slice(0,7))} est clôturé : choisir une date d'un mois ouvert${firstOpenDate()?` (à partir du ${dfr(firstOpenDate())})`:""}.`);
   {const b=p.id&&memDoc("pieces",p.id);if(b&&b.statut==="Validée")e.push(`La pièce ${b.numero} est validée : elle ne peut plus être modifiée. Passez une contre-passation.`);}
-  const L=p.lignes.filter(l=>l.compte||l.debit||l.credit||l.libelle);
+  const L=p.lignes.filter(l=>l.compte||l.debit||l.credit);
   if(L.length<2)e.push("Une pièce compte au moins deux lignes.");
   L.forEach((l,i)=>{const n=i+1,d=num(l.debit),c=num(l.credit);
     if(!codes.has(l.compte))e.push(`Ligne ${n} : compte « ${l.compte||"vide"} » absent du plan comptable${l.compte?" (bouton « Créer » à côté du compte pour l'ajouter, 8 caractères)":""}.`);
@@ -453,7 +453,10 @@ function checkPiece(p){tiAuto(p.lignes);
   const w=[];dupChecks(p,L,e,w);
   return {e,w,L,tD,tC};
 }
-function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
+/* le libellé de la 1re ligne se recopie sur les lignes suivantes tant qu'on ne les a pas modifiées */
+function libPropag(){const L=S.edit.lignes,f=(L[0]||{}).libelle||"";L.forEach((l,i)=>{if(!i)return;const x=document.getElementById(`l${i}l`);if(!x||x===document.activeElement||x.dataset.auto==="0")return;
+  if((x.value===""||x.dataset.auto==="1")&&x.value!==f){x.value=f;l.libelle=f;x.dataset.auto="1";}});}
+function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();const {tD,tC}=checkPiece(S.edit);const ok=Math.abs(tD-tC)<=0.5&&tD>0;
   $("#ptot").innerHTML=`Débit <b>${fm0(tD)}</b> · Crédit <b>${fm0(tC)}</b> · ${ok?'<span class="pill p-ok">Équilibrée</span>':(tD===0&&tC===0)?'<span class="pill p-n">Montants à saisir</span>':`<span class="pill p-bad">Écart ${fm0(tD-tC)}</span>`}`;
   S.edit.lignes.forEach((l,i)=>{if(isAna(l.compte)&&!l.section&&l.codeBudget){const b=budEx().find(x=>x.code===l.codeBudget);const sc=b&&ST2SEC[b.st];const inp=document.getElementById(`l${i}s`);if(sc&&inp&&document.activeElement!==inp){inp.value=sc;l.section=sc;}}});
   S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x&&x.dataset.c!==l.compte){x.dataset.c=l.compte;x.innerHTML=cptLibCell(l.compte,i);}});}
@@ -3655,9 +3658,9 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   on("#newp","click",()=>{S.edit=blankPiece();render();});
   m.querySelectorAll("[data-edit]").forEach(e=>e.addEventListener("click",()=>{const p=(S.pieces[S.jr]||[]).find(x=>x.id===e.dataset.edit);S.edit=JSON.parse(JSON.stringify(p));render();window.scrollTo(0,0);}));
   if(S.edit&&$("#plines")){
-    m.querySelector("[data-keep]").addEventListener("input",updTotals);updTotals();
+    m.querySelector("[data-keep]").addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.f==="libelle"&&t.id!=="l0l")t.dataset.auto="0";updTotals();});updTotals();
     on("#cancelp","click",()=>{S.edit=null;render();});
-    on("#addl","click",()=>{readForm();S.edit.lignes.push({compte:"",tiers:"",libelle:"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});force();});
+    on("#addl","click",()=>{readForm();S.edit.lignes.push({compte:"",tiers:"",libelle:(S.edit.lignes[0]||{}).libelle||"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});force();});
     m.querySelectorAll("[data-del]").forEach(b=>b.addEventListener("click",()=>{readForm();S.edit.lignes.splice(+b.dataset.del,1);if(!S.edit.lignes.length)S.edit.lignes.push({compte:"",tiers:"",libelle:"",debit:"",credit:"",codeBudget:"",engagement:"",section:"",operation:""});force();}));
     on("#autocp","click",()=>{readForm();const j=JOURNAUX.find(x=>x.c===S.edit.journal),L=S.edit.lignes;let row=L.find(l=>l.compte===j.cp&&!num(l.debit)&&!num(l.credit));
       const others=L.filter(l=>l!==row&&l.compte!==j.cp),d=others.reduce((s,l)=>s+num(l.debit),0)-others.reduce((s,l)=>s+num(l.credit),0);
