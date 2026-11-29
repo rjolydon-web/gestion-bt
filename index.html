@@ -104,7 +104,7 @@ label.btn{display:inline-block}
   .g2{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-#printzone{display:none}.bt-pdate{display:none}@media print{body.printing .bt-pg{box-sizing:border-box;width:210mm;height:296mm;padding:12mm 13mm 7mm!important;display:flex;flex-direction:column;overflow:hidden}body.printing .bt-pgf{margin-top:auto!important}body.printing .bt-pdate{display:block}html,body{height:auto!important;min-height:0!important}body.printing{margin:0!important;padding:0!important}body.printing>*:not(#printzone){display:none!important}body.printing #printzone{display:block;background:#fff;color:#000}body.printing{background:#fff!important}@page{size:A4 landscape;margin:1.2cm}}
+#printzone{display:none}.bt-pdate{display:none}@media print{body.printing .bt-pg{box-sizing:border-box;width:210mm;height:296mm;padding:12mm 13mm 7mm!important;display:flex;flex-direction:column;overflow:hidden}body.printing .bt-pgf{margin-top:auto!important}body.printing .bt-pdate{display:block}.pzt{width:100%;border-collapse:collapse}.pzt>*>tr>td{padding:0}.pzt td.pzc{padding:0 12mm}.pzf{position:fixed;left:12mm;right:12mm;bottom:6mm;background:#fff}.pzd{font-size:7pt;color:#5A6270;text-align:center;margin-top:3px;font-family:Arial,sans-serif}html,body{height:auto!important;min-height:0!important}body.printing{margin:0!important;padding:0!important}body.printing>*:not(#printzone){display:none!important}body.printing #printzone{display:block;background:#fff;color:#000}body.printing{background:#fff!important}@page{size:A4 landscape;margin:1.2cm}}
 </style>
 
 <div class="app">
@@ -2580,8 +2580,15 @@ function docSpec(){const p=S.pdoc;if(!p)return null;
 function docPanel(){const p=S.pdoc;if(!p||(p.type==="rappro")!==(S.view==="rapprochement"))return "";const d=docSpec();if(!d)return "";return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>${esc(d.t)}</h2><div class="row"><button class="btn pri" id="pdprint">Imprimer</button><button class="btn" id="pddoc">Télécharger pour Word</button>${d.bord&&canWrite()?`<button class="btn" id="pdbord">Noter l'envoi sur les ordonnances</button>`:""}<button class="btn sm" id="pdclose">Fermer</button></div></div>
   <div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">${d.h}</div></div>`;}
 function printSoon(orient){setTimeout(()=>{if($("#etatdoc"))printNow(orient);},150);}
-function printNow(orient){const src=$("#etatdoc"),full=!!(src&&src.querySelector(".bt-pg"));const st=document.createElement("style");st.textContent=`@media print{@page{size:A4 ${orient};margin:${full?"0":"1.2cm"}}}`;document.body.appendChild(st);
-  if(src){const dt=new Date().toLocaleString("fr-FR",{day:"2-digit",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"});src.querySelectorAll(".bt-pdate").forEach(e=>e.textContent=`Imprimé le ${dt}`);}let pz=$("#printzone");if(!pz){pz=document.createElement("div");pz.id="printzone";document.body.appendChild(pz);}pz.innerHTML=src?src.innerHTML:"";document.body.classList.add("printing");
+function printNow(orient){const src=$("#etatdoc"),full=!!(src&&src.querySelector(".bt-pg"));const st=document.createElement("style");st.textContent=`@media print{@page{size:A4 ${orient};margin:0}}`;document.body.appendChild(st);
+  const dt=`Imprimé le ${new Date().toLocaleString("fr-FR",{day:"2-digit",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"})}`;let pz=$("#printzone");if(!pz){pz=document.createElement("div");pz.id="printzone";document.body.appendChild(pz);}
+  if(!src)pz.innerHTML="";
+  else if(full){src.querySelectorAll(".bt-pdate").forEach(e=>e.textContent=dt);pz.innerHTML=src.innerHTML;}
+  else{/* marges reportées dans le document (en-tête et pied de tableau répétés à chaque page) : le navigateur n'imprime plus son titre ni l'adresse de la page */
+    const ft=src.querySelector(".bt-foot");
+    pz.innerHTML=`<table class="pzt"><thead><tr><td><div style="height:12mm"></div></td></tr></thead><tbody><tr><td class="pzc">${src.innerHTML}</td></tr></tbody><tfoot><tr><td><div style="height:${ft?24:13}mm"></div></td></tr></tfoot></table><div class="pzf">${ft?ft.innerHTML:""}<div class="pzd">${dt}</div></div>`;
+    pz.querySelectorAll(".pzc .bt-foot").forEach(e=>e.remove());}
+  document.body.classList.add("printing");
   try{window.print();}finally{setTimeout(()=>{document.body.classList.remove("printing");st.remove();},500);}}
 function bindDoc(m,on){m.querySelectorAll("[data-pnow]").forEach(b=>b.addEventListener("click",ev=>{ev.stopPropagation();S.ordSel=b.dataset.oid;S.ordEdit=null;S.pdoc={type:b.dataset.pnow};force();window.scrollTo(0,0);printSoon("portrait");}));
   m.querySelectorAll("[data-pdoc]").forEach(b=>b.addEventListener("click",()=>{S.pdoc={type:b.dataset.pdoc};force();window.scrollTo(0,0);}));
@@ -3434,8 +3441,8 @@ function factDoc(f){const T=fTot(f),C=fCli(f),pf=f.type==="proforma",b=bqP()[fBa
    ${!pf&&fEnc(f)?`<tr><td style="${td}">Déjà réglé</td><td style="${tn}">${fm0(fEnc(f))}</td></tr><tr><td style="${td};font-weight:bold">Reste à payer</td><td style="${tn};font-weight:bold">${fm0(fReste(f))}</td></tr>`:""}
   </table></td></tr></table>
   <table style="width:100%;border-collapse:collapse;margin-top:26px"><tr><td style="width:55%"></td><td style="text-align:center;font-size:9.5pt;padding:0"><div>Cotonou, le ${dfr(f.date)}</div><div style="margin-top:2px;font-weight:bold">Pour BENIN TOURS S.A.</div><div style="height:62px"></div><div style="border-top:1px solid #999;padding-top:3px;color:${PZ.mu}">Signature et cachet</div></td></tr></table>
-  <div style="margin-top:18px;text-align:center;font-size:7.5pt;color:${PZ.mu}">BENIN TOURS S.A. · ${esc(ADR_BT.join(" · "))} · ${esc(ID_BT)}</div>
-  <img src="${BT_BAND}" alt="" style="display:block;width:100%;height:6px;margin-top:4px"></div>`;}
+  <div class="bt-foot" style="margin-top:18px"><div style="text-align:center;font-size:7.5pt;color:${PZ.mu}">BENIN TOURS S.A. · ${esc(ADR_BT.join(" · "))} · ${esc(ID_BT)}</div>
+  <img src="${BT_BAND}" alt="" style="display:block;width:100%;height:6px;margin-top:4px"></div></div>`;}
 function factRelDoc(f,r){const C=fCli(f),T=fTot(f);
   return `<div style="${PS};padding:6px 4px;color:${PZ.tx};font-size:10.5pt;line-height:1.5">${pzHead("5.5cm",true)}
   <div style="margin-top:18px;text-align:right">Cotonou, le ${dfr(r&&r.date||today())}</div>
@@ -3446,8 +3453,8 @@ function factRelDoc(f,r){const C=fCli(f),T=fTot(f);
   <p>Nous vous saurions gré de bien vouloir procéder à son règlement dans les meilleurs délais${(bqP()[fBank(f)]||{}).numero?`, par virement sur notre compte ${esc(bqName(fBank(f)))} n° ${esc(bqP()[fBank(f)].numero)}`:""}. Si ce règlement a été effectué entre-temps, nous vous prions de ne pas tenir compte de la présente.</p>
   <p>Nous vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations distinguées.</p>
   <table style="width:100%;margin-top:20px"><tr><td style="width:55%"></td><td style="text-align:center"><b>Le Directeur administratif et financier</b><div style="height:64px"></div></td></tr></table>
-  <div style="margin-top:18px;text-align:center;font-size:7.5pt;color:${PZ.mu}">BENIN TOURS S.A. · ${esc(ADR_BT.join(" · "))} · ${esc(ID_BT)}</div>
-  <img src="${BT_BAND}" alt="" style="display:block;width:100%;height:6px;margin-top:4px"></div>`;}
+  <div class="bt-foot" style="margin-top:18px"><div style="text-align:center;font-size:7.5pt;color:${PZ.mu}">BENIN TOURS S.A. · ${esc(ADR_BT.join(" · "))} · ${esc(ID_BT)}</div>
+  <img src="${BT_BAND}" alt="" style="display:block;width:100%;height:6px;margin-top:4px"></div></div>`;}
 
 /* écritures */
 function fEcrVente(f){const T=fTot(f),t=tiOf(f.client),cc=t&&t.compte||"4111",lib=`Facture ${f.numero} ${fCli(f).nom}`.slice(0,120),g={};
