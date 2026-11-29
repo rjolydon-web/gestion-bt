@@ -467,7 +467,7 @@ function checkPiece(p){tiAuto(p.lignes);
     if((d&&c)||(!d&&!c))e.push(`Ligne ${n} : saisir un montant au débit ou au crédit, pas les deux.`);
     if(d<0||c<0)e.push(`Ligne ${n} : montant négatif ; inverser le sens.`);
     if(isBudg(l.compte)&&!l.codeBudget&&!p.reprise&&!saisieSouple())e.push(`Ligne ${n} : la ligne du PTA est obligatoire sur le compte ${l.compte}.`);
-    if(l.codeBudget&&!bud.has(l.codeBudget))e.push(`Ligne ${n} : la ligne ${l.codeBudget} n'existe pas au budget ${S.ex}.`);
+    if(l.codeBudget&&!bud.has(l.codeBudget)&&!(saisieSouple()&&!p.reprise))e.push(`Ligne ${n} : la ligne ${l.codeBudget} n'existe pas au budget ${S.ex}${S.isOwner?" (importez le PTA à jour dans Suivi budgétaire)":""}.`);
     if(isAna(l.compte)&&!l.section&&!p.reprise&&!saisieSouple())e.push(`Ligne ${n} : la section analytique est obligatoire sur le compte ${l.compte} (activité, structure ou clé de répartition).`);
     if(l.section&&!secLib(l.section))e.push(`Ligne ${n} : section analytique « ${l.section} » inconnue.`);
     if(l.operation){const o=opsA().find(o=>o.code===l.operation);if(!o)e.push(`Ligne ${n} : opération « ${l.operation} » inconnue (créez-la dans Opérations).`);else if(["Annulée","Clôturée"].includes(o.statut)&&!(p.id&&(S.pieces[p.journal]||[]).some(x=>x.id===p.id&&x.lignes.some(z=>z.operation===o.code))))e.push(`Ligne ${n} : l'opération ${o.code} est ${o.statut.toLowerCase()} ; rouvrez-la avant d'y imputer une écriture.`);}
@@ -650,8 +650,8 @@ function vBudget(){
   const T=R.reduce((t,r)=>(["bud","mod","act","e","dispo","q","p","c"].forEach(k=>t[k]+=r[k]),t),{bud:0,mod:0,act:0,e:0,dispo:0,q:0,p:0,c:0});
   const ogs=[...new Map(budEx().map(b=>[b.og,b.ogl])).entries()];
   const sel=S.bmod&&budEx().find(b=>b.code===S.bmod);
-  return head(`Suivi budgétaire ${S.ex}`,`Budget voté (${S.ex===2026?"PTA 2026":"budget 2027"} du dossier CA), engagements, liquidations, paiements et écritures comptables par ligne du PTA.`,`<button class="btn" id="xbud">Exporter (CSV)</button>`)+
-  (budEx().length?"":`<div class="msg warn">Aucun budget chargé pour ${S.ex}.</div>`)+
+  return head(`Suivi budgétaire ${S.ex}`,`Budget voté (${S.ex===2026?"PTA 2026":"budget 2027"} du dossier CA), engagements, liquidations, paiements et écritures comptables par ligne du PTA.`,`${S.isOwner&&S.rawDb?`<label class="btn" for="pta_imp">Importer le PTA (Excel)<input type="file" id="pta_imp" accept=".xlsx,.xls" hidden></label>`:""}<button class="btn" id="xbud">Exporter (CSV)</button>`)+
+  ptaPanel()+(budEx().length?"":`<div class="msg warn">Aucun budget chargé pour ${S.ex}.${S.isOwner?" Importez le classeur du PTA (bouton « Importer le PTA »).":""}</div>`)+
   `<div class="grid g4" style="margin-bottom:16px">${ogs.map(([k,l])=>{const rr=budgetRows().filter(r=>r.og===k),b=rr.reduce((s,r)=>s+r.act,0),e=rr.reduce((s,r)=>s+r.e,0),p=rr.reduce((s,r)=>s+r.p,0);
     return `<button class="panel kpi" data-og="${k}" style="text-align:left;cursor:pointer;font:inherit;color:inherit;${og===k?"border-color:var(--accent)":""}"><div class="lab">Objectif ${k}</div><div style="font-size:12px;margin-top:4px;min-height:34px">${esc(l.slice(0,80))}</div><div class="val" style="font-size:16px">${fm0(b)}</div><div class="bar"><i style="width:${Math.min(100,e/b*100||0)}%"></i></div><div class="note">Engagé ${pct(e/b)} · payé ${pct(p/b)}</div></button>`;}).join("")}</div>
   ${sel?budModForm(sel):""}
@@ -669,6 +669,59 @@ function budModForm(b){const ms=S.mods.filter(x=>x.code===b.code);
    <div class="row"><label class="f" for="bsrc">Source de financement<select id="bsrc" ${canWrite()?"":"disabled"}><option value="">Non affectée</option>${SRC.map(s=>`<option value="${s.c}" ${srcOf(b.code)===s.c?"selected":""}>${esc(s.l)}</option>`).join("")}</select></label></div>
    ${ms.length?`<div class="tw"><table><thead><tr><th>Date</th><th>Motif</th><th class="n">Montant</th><th></th></tr></thead><tbody>${ms.map(m=>`<tr><td>${dfr(m.date)}</td><td>${esc(m.motif)}</td><td class="n">${fm(m.montant)}</td><td>${canWrite()?`<button class="btn sm dang" data-delmod="${m.id}">Annuler</button>`:""}</td></tr>`).join("")}</tbody></table></div>`:""}
    ${canWrite()?`<div class="row"><label class="f" for="mm">Montant (négatif pour une réduction)<input id="mm" class="num" inputmode="decimal"></label><label class="f" for="mmot" style="flex:2 1 260px">Motif et référence (décision du DG, délibération du CA)<input id="mmot"></label><button class="btn pri" id="savemod">Enregistrer</button></div>`:""}</div>`;}
+
+/* ---------- import du PTA (classeur Excel, une feuille « PTA AAAA » par exercice) : réservé au propriétaire (DAF) ---------- */
+function ptaParse(wb,X){const out={};
+  wb.SheetNames.forEach(sn=>{const m=/(20\d\d)/.exec(sn);if(!m)return;const ex=+m[1];
+    const R=X.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:""});
+    const nm=v=>{if(typeof v==="number")return v;const s=String(v||"").replace(/[\s  ]/g,"").replace(",",".");return s?+s||0:0;};
+    let og="",ogl="";const rows=[];
+    R.forEach(r=>{const c=String(r[0]??"").trim(),lib=String(r[1]??"").trim();
+      const g=/^OBJECTIF\s+G[ÉE]N[ÉE]RAL\s+(\d+)\s*:?\s*(.*)$/i.exec(lib);if(!c&&g){og=g[1];ogl=g[2].trim();return;}
+      if(/^\d+(\.\d+)+$/.test(c))rows.push({c,lib,og:og||c.split(".")[0],ogl,bud:r[5]!==""?nm(r[5]):nm(r[2])+nm(r[3])+nm(r[4]),per:String(r[6]??"").trim(),st:String(r[8]??"").trim(),ass:String(r[9]??"").trim(),mode:String(r[10]??"").trim()});});
+    const codes=rows.map(x=>x.c),L=rows.filter(x=>!codes.some(o=>o.startsWith(x.c+".")));
+    if(L.length)out[ex]=L.map(x=>({ex,code:x.c,lib:x.lib,og:x.og,ogl:x.ogl,st:x.st,bud:Math.round(x.bud),per:x.per,mode:x.mode,ass:x.ass}));});
+  return out;}
+async function ptaUsed(ex){const U=new Set(),add=c=>{if(c)U.add(String(c));};
+  for(const c of ["engagements","budgetmods","ordonnances","pieces"]){try{const s=await S.rawDb.collection(c).where("exercice","==",ex).limit(5000).get();
+    s.docs.forEach(d=>{const x=d.data();add(x.code);add(x.codeBudget);(x.lignes||[]).forEach(l=>add(l.codeBudget));});}catch(e){}}
+  (S.ops||[]).forEach(o=>add(o.codeBudget));(S.mis||[]).forEach(m=>add(m.codeBudget));
+  (S.ctr||[]).forEach(c=>(c.imput||[]).forEach(i=>{if(+i.ex===ex)add(i.code);}));
+  {const P=paieP();["bSal","bStage","bVps"].forEach(k=>add(P[k]));}
+  return U;}
+async function ptaLoad(file){S.ptaImp={busy:"Lecture du classeur et des imputations existantes…"};force();
+  try{const X=await loadXLSX(),wb=X.read(await file.arrayBuffer(),{type:"array"}),N=ptaParse(wb,X),ys=Object.keys(N).map(Number).sort();
+    if(!ys.length)throw new Error("aucune feuille « PTA AAAA » avec des lignes codées (ex. 7.2.6.1) n'a été trouvée");
+    const Y=[];for(const ex of ys){const old=S.budget.filter(b=>b.ex===ex),om=new Map(old.map(b=>[b.code,b])),U=await ptaUsed(ex),nw=N[ex];
+      const nc=new Set(nw.map(b=>b.code)),lignes=nw.map(b=>{const o=om.get(b.code);return o?{...o,...b}:b;});
+      const add=nw.filter(b=>!om.has(b.code)),chg=nw.filter(b=>om.has(b.code)&&(Math.round(+om.get(b.code).bud||0)!==b.bud||om.get(b.code).lib!==b.lib)),gone=old.filter(b=>!nc.has(b.code));
+      const keep=gone.filter(b=>U.has(b.code)),del=gone.filter(b=>!U.has(b.code));keep.forEach(b=>lignes.push({...b,horsPTA:true}));
+      Y.push({ex,n:nw.length,tot:nw.reduce((s,b)=>s+b.bud,0),oldN:old.length,oldTot:old.reduce((s,b)=>s+(+b.bud||0),0),add,chg:chg.map(b=>({...b,avant:+om.get(b.code).bud||0})),keep,del,lignes});}
+    S.ptaImp={nom:file.name,Y};}
+  catch(e){S.ptaImp={err:"Import du PTA impossible : "+(e&&e.message||"classeur illisible")};}
+  force();}
+function ptaPanel(){const P=S.ptaImp;if(!P)return "";
+  const box=b=>`<div class="panel stack" data-keep style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>Import du PTA</h2><button class="btn sm" id="pta_x">Fermer</button></div>${b}</div>`;
+  if(P.busy)return box(`<div class="muted">${esc(P.busy)}</div>`);if(P.err)return box(`<div class="msg bad">${esc(P.err)}</div>`);if(P.done)return box(`<div class="msg ok">${esc(P.done)}</div>`);
+  const li=(L,f)=>L.length?`<div class="muted" style="font-size:12px">${L.slice(0,40).map(f).join("<br>")}${L.length>40?`<br>… et ${L.length-40} autre(s)`:""}</div>`:"";
+  return box(`<p class="muted" style="font-size:12px">Fichier ${esc(P.nom)}. Seules les feuilles des exercices ci-dessous sont reprises ; les autres exercices ne changent pas. Les engagements, écritures, virements de crédit et sources de financement sont conservés : ils restent rattachés au même code de ligne.</p>
+   ${P.Y.map(y=>`<div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:10px"><b>PTA ${y.ex} : ${y.n} lignes, ${fm0(y.tot)} FCFA</b>
+    <div class="muted" style="font-size:12px">Budget actuel dans l'outil : ${y.oldN} lignes, ${fm0(y.oldTot)} FCFA.</div>
+    <div>${y.add.length} ligne(s) ajoutée(s) · ${y.chg.length} ligne(s) modifiée(s) (montant ou libellé) · ${y.del.length} ligne(s) retirée(s)${y.keep.length?` · ${y.keep.length} ligne(s) absente(s) du fichier mais déjà utilisée(s), conservée(s)`:""}</div>
+    ${li(y.add,b=>`+ <span class="code">${esc(b.code)}</span> ${esc(cut(b.lib,80))} · ${fm0(b.bud)}`)}
+    ${li(y.chg,b=>`~ <span class="code">${esc(b.code)}</span> ${esc(cut(b.lib,70))} · ${fm0(b.avant)} → ${fm0(b.bud)}`)}
+    ${li(y.del,b=>`− <span class="code">${esc(b.code)}</span> ${esc(cut(b.lib,80))}`)}
+    ${y.keep.length?`<div class="msg warn">Lignes conservées car déjà imputées (engagement, écriture, ordonnance, paie…) : ${y.keep.map(b=>esc(b.code)).join(", ")}. Réimputez ces opérations sur une ligne du nouveau PTA si nécessaire.</div>`:""}</div>`).join("")}
+   <div class="row"><button class="btn pri" id="pta_go">Remplacer le budget ${P.Y.map(y=>y.ex).join(" et ")} par ce PTA</button><button class="btn" id="pta_x2">Annuler</button></div>
+   <p class="muted" style="font-size:12px">Le budget remplacé est gardé en copie dans la base (référentiel « budget_avant_import ») et figure dans les sauvegardes complètes faites avant l'import.</p>`);}
+async function ptaGo(){const P=S.ptaImp;if(!P||!P.Y||!S.isOwner)return;const ys=P.Y.map(y=>y.ex);
+  if(!confirm(`Remplacer le budget ${ys.join(" et ")} par le PTA du fichier ${P.nom} ?`))return;
+  const lignes=S.budget.filter(b=>!ys.includes(b.ex)).concat(...P.Y.map(y=>y.lignes));
+  try{await S.rawDb.collection("referentiel").doc("budget_avant_import").set({lignes:S.budget,le:new Date().toISOString(),par:S.uid||""});
+    await S.rawDb.collection("referentiel").doc("budget").set({lignes});}
+  catch(e){S.ptaImp={...P,err:"Enregistrement refusé ("+(e.code||e.message||"erreur")+"). Seul le propriétaire (DAF) peut remplacer le budget."};force();return;}
+  try{await S.db.collection("sauvegardes").add({le:new Date().toISOString(),format:"restauration",documents:1,echecs:0,fichier:P.nom,objet:`Import du PTA ${ys.join(", ")}`});}catch(e){}
+  S.budget=lignes;S.ptaImp={done:`PTA ${ys.join(" et ")} importé : ${P.Y.map(y=>`${y.n} lignes en ${y.ex} (${fm0(y.tot)} FCFA)`).join(", ")}.`};force();toast("Budget (PTA) mis à jour");}
 
 /* ---------- Engagements ---------- */
 function vEng(){
@@ -1511,7 +1564,7 @@ function pieceGuard(op,id,data){const bef=id?memDoc("pieces",id):null;
   if(data&&data.statut==="Validée"&&!can("valider"))throw {code:"role",message:"Validation réservée"};}
 /* saisie d'urgence : ligne du PTA et section analytique facultatives (le DAF peut rétablir le blocage) */
 const saisieSouple=()=>!(((S.param||[]).find(x=>x.id==="saisie")||{}).strict);
-const pieceInc=p=>p.reprise?[]:(p.lignes||[]).flatMap((l,i)=>[isBudg(l.compte)&&!l.codeBudget?`ligne ${i+1} : ligne du PTA`:"",isAna(l.compte)&&!l.section?`ligne ${i+1} : section analytique`:"",l.tiers&&!tiOf(l.tiers)?`ligne ${i+1} : tiers « ${l.tiers} » à créer`:""].filter(Boolean));
+const pieceInc=p=>p.reprise?[]:(p.lignes||[]).flatMap((l,i)=>[isBudg(l.compte)&&!l.codeBudget?`ligne ${i+1} : ligne du PTA`:"",l.codeBudget&&!S.budget.some(b=>b.ex===(+p.exercice||S.ex)&&b.code===l.codeBudget)?`ligne ${i+1} : ligne du PTA ${l.codeBudget} absente du budget`:"",isAna(l.compte)&&!l.section?`ligne ${i+1} : section analytique`:"",l.tiers&&!tiOf(l.tiers)?`ligne ${i+1} : tiers « ${l.tiers} » à créer`:""].filter(Boolean));
 const pieceSt=p=>(p.statut!=="Validée"&&pieceInc(p).length?'<span class="pill p-bad" title="'+esc(pieceInc(p).join(" · "))+'">À compléter</span> ':"")+(p.statut==="Validée"?'<span class="pill p-ok">Validée</span>':'<span class="pill p-warn">Brouillard</span>');
 function firstOpenDate(){const t=today();if(t.startsWith(String(S.ex))&&!isClosedM(t.slice(0,7)))return t;for(let k=1;k<=12;k++){const ym=`${S.ex}-${String(k).padStart(2,"0")}`;if(!isClosedM(ym))return ym+"-01";}return "";}
 function pieceView(p){const cp=allPieces().find(x=>x.contrePasse===p.id),orig=p.contrePasse?allPieces().find(x=>x.id===p.contrePasse):null;
@@ -3798,6 +3851,7 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   on("#balert","change",e=>{S.balert=e.target.checked;force();});
   m.querySelectorAll("[data-bmod]").forEach(r=>r.addEventListener("click",()=>{S.bmod=r.dataset.bmod;force();window.scrollTo(0,0);}));
   on("#closemod","click",()=>{S.bmod=null;force();});
+  on("#pta_imp","change",e=>{const f=e.target.files[0];if(f)ptaLoad(f);});on("#pta_go","click",ptaGo);on("#pta_x","click",()=>{S.ptaImp=null;force();});on("#pta_x2","click",()=>{S.ptaImp=null;force();});
   on("#bsrc","change",async e=>{try{await S.db.collection("budgetsrc").doc(bsrcId(S.bmod)).set({exercice:S.ex,code:S.bmod,source:e.target.value});toast("Source enregistrée");}catch(x){toast("Refusé");}});
   on("#savemod","click",async()=>{const v=num($("#mm").value),mo=$("#mmot").value.trim();if(!v||!mo){toast("Saisir le montant et le motif");return;}
     try{await S.db.collection("budgetmods").add({exercice:S.ex,code:S.bmod,montant:v,motif:mo,date:today(),by:S.uid});toast("Modification enregistrée");force();}catch(x){toast("Enregistrement refusé");}});
