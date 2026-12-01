@@ -165,7 +165,7 @@ label.btn{display:inline-block}
 "use strict";
 /* ---------- état ---------- */
 const JOURNAUX=[
- {c:"AN",l:"À-nouveaux",cp:""},{c:"ACH",l:"Achats",cp:"4011"},{c:"AOP",l:"Achats des opérations",cp:"4011"},{c:"VTE",l:"Ventes",cp:"4111"},
+ {c:"AN",l:"À-nouveaux",cp:""},{c:"ACH",l:"Achats",cp:"4011"},{c:"AOP",l:"Achats des opérations (coûts directs des ventes)",cp:"4011"},{c:"VTE",l:"Ventes",cp:"4111"},
  {c:"BQ1",l:"Banque BIIC",cp:"5211"},{c:"BQ2",l:"Banque 2",cp:"5212"},{c:"BQ3",l:"Banque 3 (devises)",cp:"5213"},
  {c:"CAI",l:"Caisse siège",cp:"5711"},{c:"CAB",l:"Caisse boutique aéroport",cp:"5721"},{c:"MM",l:"Mobile Money",cp:"552"},{c:"FDP",l:"FedaPay",cp:"554"},
  {c:"PAI",l:"Paie",cp:"422"},{c:"MIS",l:"Missions",cp:"421"},{c:"OD",l:"Opérations diverses",cp:""}];
@@ -479,6 +479,10 @@ function checkPiece(p){tiAuto(p.lignes);
   if(Math.abs(tD-tC)>0.5)e.push(`Pièce déséquilibrée : débit ${fm0(tD)}, crédit ${fm0(tC)}, écart ${fm0(tD-tC)}.`);
   if(p.id){const rv=S.rap.find(r=>r.valide&&(r.pointees||[]).some(k=>k.startsWith(p.id+"|")));if(rv)e.push(`Pièce pointée dans le rapprochement validé ${rv.compte} ${rv.mois} : rouvrez ce rapprochement avant de la modifier, ou passez une écriture de correction.`);}
   const w=[];dupChecks(p,L,e,w);
+  /* AOP = coûts directs des ventes (6057x) ; ACH = autres achats et frais généraux */
+  const ch6=L.filter(l=>/^6/.test(l.compte)&&num(l.debit)>0);
+  if(p.journal==="AOP"){const o=ch6.filter(l=>!/^6057/.test(l.compte)).map(l=>l.compte);if(o.length)w.push(`Le journal AOP reçoit les coûts directs des ventes (comptes 6057…, prestations touristiques). Compte(s) ${[...new Set(o)].join(", ")} : à passer plutôt au journal ACH ?`);}
+  if(p.journal==="ACH"){const o=ch6.filter(l=>/^6057/.test(l.compte)).map(l=>l.compte);if(o.length)w.push(`Compte(s) ${[...new Set(o)].join(", ")} : coût direct des ventes, à passer plutôt au journal AOP (Achats des opérations) ?`);}
   return {e,w,L,tD,tC};
 }
 /* le libellé de la 1re ligne se recopie sur les lignes suivantes tant qu'on ne les a pas modifiées */
@@ -495,7 +499,7 @@ function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();balAu
   S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x&&x.dataset.c!==l.compte){x.dataset.c=l.compte;x.innerHTML=cptLibCell(l.compte,i);}});}
 async function savePiece(){readForm();const p=S.edit,{e,w,L}=checkPiece(p);
   if(e.length){$("#perr").innerHTML=`<div class="msg bad">${e.map(esc).join("<br>")}</div>`;return;}
-  if(w.length&&!p._wok){$("#perr").innerHTML=`<div class="msg warn"><b>Risque de double paiement :</b><br>${w.map(esc).join("<br>")}<br><br><button class="btn sm" id="savepok">J'ai vérifié, ce n'est pas un doublon : enregistrer</button></div>`;
+  if(w.length&&!p._wok){$("#perr").innerHTML=`<div class="msg warn"><b>${w.some(x=>!/journal A(CH|OP)/.test(x))?"Risque de double paiement":"Journal à vérifier"} :</b><br>${w.map(esc).join("<br>")}<br><br><button class="btn sm" id="savepok">J'ai vérifié : enregistrer</button></div>`;
     $("#savepok").addEventListener("click",()=>{S.edit._wok=true;savePiece();});return;}
   const doc={journal:p.journal,numero:p.numero,date:p.date,ref:p.ref,exercice:S.ex,
     lignes:L.map(l=>({compte:l.compte,tiers:l.tiers||"",libelle:l.libelle||"",debit:num(l.debit),credit:num(l.credit),codeBudget:l.codeBudget||"",engagement:l.engagement||"",section:l.section||"",operation:l.operation||""})),
