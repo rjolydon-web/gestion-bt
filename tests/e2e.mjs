@@ -131,6 +131,8 @@ try {
   const N6 = await admin(async db => (await getDoc(doc(db, "numeros/OD~OD-2026-0003"))).data());
   ok(/OD-2026-0003 enregistrée/.test(t6) && P6.join() === "OD-2026-0001,OD-2026-0003" && N6 && N6.by === U.daf, `n° déjà pris : la pièce est enregistrée sous OD-2026-0003 (${t6})`);
 
+  ok(await pg.evaluate(async () => { const X = await loadXLSX(); return !!(X && X.utils && X.version === "0.18.5"); }), "bibliothèque Excel servie par l'outil, empreinte vérifiée");
+
   /* 7. balance hiérarchique à six colonnes */
   await admin(async db => {
     for (const [c, l] of [["4111ARTS", "ARTS ET VIE"], ["4111SIMA", "FONDATION SIMA"], ["4114ABDT", "ABDT"], ["70611000", "Circuits"]]) await setDoc(doc(db, "comptes/" + c), { c, l, t: "" });
