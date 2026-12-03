@@ -84,7 +84,10 @@ service cloud.firestore {
     match /acces/config {
       allow read: if request.auth != null;
       allow create: if request.auth != null && request.resource.data.proprietaire == request.auth.uid;
-      allow update: if niv(4) && request.resource.data.proprietaire == resource.data.proprietaire;
+      /* transfert de propriété : par le propriétaire seul, vers un Éditeur déjà habilité, l'ancien propriétaire devenant Éditeur */
+      allow update: if niv(4) && (request.resource.data.proprietaire == resource.data.proprietaire
+        || (resource.data.membres.get(request.resource.data.proprietaire, "") == "admin"
+            && request.resource.data.membres.get(uid(), "") == "admin"));
       allow delete: if false;
     }
     match /profils/{pid} {

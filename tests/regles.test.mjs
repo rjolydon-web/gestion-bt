@@ -111,3 +111,9 @@ test("facture brouillon : suppression", () => assertSucceeds(deleteDoc(doc(as("n
 test("annulation réservée au DAF", () => assertFails(updateDoc(doc(as("nelly"), "factures/f1"), { statut: "Annulée", modifiePar: "nelly" })));
 test("annulation par le DAF", () => assertSucceeds(updateDoc(doc(as("daf"), "factures/f1"), { statut: "Annulée", modifiePar: "daf" })));
 test("facture annulée : pas de rétablissement", () => assertFails(updateDoc(doc(as("daf"), "factures/f3"), { statut: "Émise", modifiePar: "daf" })));
+
+/* accès */
+test("transfert de propriété vers un Éditeur", () => assertSucceeds(updateDoc(doc(as("daf"), "acces/config"), { proprietaire: "nelly", membres: { daf: "admin", cresus: "admin", lect: "view" } })));
+test("transfert vers un Lecteur refusé", () => assertFails(updateDoc(doc(as("daf"), "acces/config"), { proprietaire: "lect", membres: { daf: "admin", nelly: "admin", cresus: "admin" } })));
+test("transfert par un Éditeur refusé", () => assertFails(updateDoc(doc(as("nelly"), "acces/config"), { proprietaire: "nelly", membres: { daf: "admin", cresus: "admin" } })));
+test("profil : l'utilisateur enregistre le choix de son mot de passe", () => assertSucceeds(setDoc(doc(as("nelly", "nelly@bt.bj"), "profils/nelly"), { mdpPerso: "2026-12-03" }, { merge: true })));

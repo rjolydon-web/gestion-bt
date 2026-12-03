@@ -34,6 +34,7 @@ window.fetch=async(u,o)=>{if(/data\/budget\.json(\?|$)/.test(String(u))){await a
 function niveau(uid){if(!acces)return 0;if(acces.proprietaire===uid)return 4;const n=(acces.membres||{})[uid]||"";return {admin:3,interact:2,view:1}[n]||0;}
 
 function loginScreen(msg){
+  try{if(!msg&&sessionStorage.getItem("bt_inactif")){msg=`Session fermée après ${INACTIF_MIN} minutes d'inactivité. Reconnectez-vous.`;sessionStorage.removeItem("bt_inactif");}}catch(e){}
   let o=document.getElementById("bt-login");if(o)o.remove();
   o=el(`<div id="bt-login"><form class="box" autocomplete="on">
    <h1>BENIN TOURS</h1><p>Gestion financière · SYSCOHADA. Connectez-vous avec le compte que le DAF vous a créé.</p>
@@ -55,8 +56,11 @@ async function afterLogin(u){
   cur=u;const lg=document.getElementById("bt-login");if(lg)lg.remove();
   const db=fs;
   /* profil (nom affiché dans le journal des interventions) */
-  try{const p=await db.collection("profils").doc(u.uid).get();const nom=(p.exists&&p.data().nom)||u.displayName||u.email;
+  let mdpOk=true;
+  try{const p=await db.collection("profils").doc(u.uid).get();const nom=(p.exists&&p.data().nom)||u.displayName||u.email;mdpOk=!!(p.exists&&p.data().mdpPerso);
     await db.collection("profils").doc(u.uid).set({nom,email:u.email,vu:new Date().toISOString()},{merge:true});}catch(e){}
+  /* le mot de passe provisoire saisi par le DAF dans la console est remplacé par un mot de passe que seul l'utilisateur connaît */
+  if(!mdpOk&&!(await choixMdp(u)))return;
   /* configuration des accès : créée par le premier utilisateur (le DAF) */
   let c;
   try{c=await db.collection("acces").doc("config").get();}
@@ -72,6 +76,20 @@ async function afterLogin(u){
     document.getElementById("bt-out2").addEventListener("click",()=>auth.signOut().then(()=>location.reload()));return;}
   resolveAuth(true);sideButtons();
 }
+const MDP_MIN=10;
+function mdpFaible(p){if(p.length<MDP_MIN)return `au moins ${MDP_MIN} caractères`;if(!/[A-Za-z]/.test(p)||!/[0-9]/.test(p))return "des lettres et des chiffres";return "";}
+function choixMdp(u){return new Promise(res=>{const o0=document.getElementById("bt-login");if(o0)o0.remove();
+  const o=el(`<div id="bt-login"><form class="box"><h1>Choisissez votre mot de passe</h1><p>Le mot de passe provisoire qui vous a été remis doit être remplacé par un mot de passe que vous seul connaissez (au moins ${MDP_MIN} caractères, lettres et chiffres). Il ne vous sera plus demandé de le changer.</p>
+   <label>Nouveau mot de passe<input type="password" id="bt-n1" autocomplete="new-password" required></label>
+   <label>Confirmation<input type="password" id="bt-n2" autocomplete="new-password" required></label>
+   <div class="err" id="bt-ne"></div><button type="submit" id="bt-nok">Enregistrer et continuer</button><button type="button" class="lnk" id="bt-nx">Se déconnecter</button></form></div>`);
+  document.body.appendChild(o);const er=t=>{document.getElementById("bt-ne").textContent=t;};
+  o.querySelector("#bt-nx").addEventListener("click",()=>{res(false);auth.signOut().then(()=>location.reload());});
+  o.querySelector("form").addEventListener("submit",async e=>{e.preventDefault();const a=document.getElementById("bt-n1").value,b=document.getElementById("bt-n2").value,f=mdpFaible(a);
+    if(f)return er("Le mot de passe doit comporter "+f+".");if(a!==b)return er("Les deux saisies sont différentes.");
+    const btn=document.getElementById("bt-nok");btn.disabled=true;
+    try{await u.updatePassword(a);await fs.collection("profils").doc(u.uid).set({mdpPerso:new Date().toISOString()},{merge:true});o.remove();res(true);}
+    catch(x){btn.disabled=false;er(/recent-login/.test(x.code||"")?"Par sécurité, reconnectez-vous puis recommencez.":"Enregistrement impossible : "+(x.message||x.code||""));if(/recent-login/.test(x.code||""))setTimeout(()=>auth.signOut().then(()=>location.reload()),2500);}});});}
 function blocage(u,msg){const o=document.getElementById("bt-login");if(o)o.remove();
   document.body.appendChild(el(`<div id="bt-login"><div class="box"><h1>Connexion impossible</h1><p>Compte : ${esc(u.email)}</p><div class="err">${esc(msg)}</div><button type="button" id="bt-out3">Se déconnecter</button></div></div>`));
   document.getElementById("bt-out3").addEventListener("click",()=>auth.signOut().then(()=>location.reload()));}
@@ -101,9 +119,17 @@ async function accesPanel(){
    <p class="muted" style="margin:0;font-size:13px">Pour ajouter quelqu'un : créez son compte dans la console Firebase (Authentication &gt; Users &gt; Ajouter un utilisateur), puis demandez-lui de se connecter une fois : il apparaît alors dans ce tableau. Choisissez son niveau et enregistrez. Le niveau Éditeur est nécessaire pour saisir ; les rôles (comptable, agent comptable…) se cochent ensuite dans « Utilisateurs et rôles ». La paie reste réservée au propriétaire.</p>
    <table><thead><tr><th>Nom</th><th>E-mail</th><th>Dernière connexion</th><th>Niveau d'accès</th></tr></thead><tbody>
    ${P.sort((a,b)=>(a.nom||"").localeCompare(b.nom||"")).map(p=>`<tr><td><input data-nom="${esc(p.id)}" data-nom0="${esc(p.nom||"")}" value="${esc(p.nom||"")}"></td><td>${esc(p.email||"")}</td><td>${esc((p.vu||"").slice(0,10).split("-").reverse().join("/"))}</td><td>${p.id===acces.proprietaire?"<b>Propriétaire (DAF)</b>":`<select data-uid="${esc(p.id)}">${NIV.map(([v,l])=>`<option value="${v}" ${(M[p.id]||"")===v?"selected":""}>${l}</option>`).join("")}</select>`}</td></tr>`).join("")}
-   </tbody></table><div><button class="btn pri" id="bt-accs" type="button">Enregistrer</button></div></div></div>`);
+   </tbody></table><div><button class="btn pri" id="bt-accs" type="button">Enregistrer</button></div>
+   <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Transférer la propriété de l'outil (départ ou remplacement du DAF)</summary>
+   <p class="muted" style="font-size:13px">Le nouveau propriétaire doit déjà avoir le niveau Éditeur. Vous devenez Éditeur à sa place. Seul le nouveau propriétaire pourra annuler ce transfert.</p>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="bt-tr"><option value="">Choisir…</option>${P.filter(p=>p.id!==acces.proprietaire&&M[p.id]==="admin").map(p=>`<option value="${esc(p.id)}">${esc(p.nom||p.email||p.id)}</option>`).join("")}</select>
+   <input id="bt-trc" placeholder="Tapez TRANSFÉRER" style="max-width:180px"><button class="btn" id="bt-trg" type="button">Transférer</button></div></details></div></div>`);
   document.body.appendChild(o);
   o.querySelector("#bt-accx").addEventListener("click",()=>o.remove());
+  o.querySelector("#bt-trg").addEventListener("click",async()=>{const n=o.querySelector("#bt-tr").value;if(!n)return alert("Choisissez le nouveau propriétaire.");if(o.querySelector("#bt-trc").value.trim().toUpperCase()!=="TRANSFÉRER")return alert("Tapez TRANSFÉRER pour confirmer.");
+    const M2={...(acces.membres||{})};delete M2[n];M2[cur.uid]="admin";
+    try{await db.collection("acces").doc("config").update({proprietaire:n,membres:M2,transfert:{de:cur.uid,vers:n,le:new Date().toISOString()},modifieLe:new Date().toISOString(),modifiePar:cur.uid});alert("Propriété transférée. L'outil va se recharger.");location.reload();}
+    catch(e){alert("Transfert refusé : "+(e.message||""));}});
   o.querySelector("#bt-accs").addEventListener("click",async()=>{o.querySelectorAll("[data-uid]").forEach(s=>{if(s.value)M[s.dataset.uid]=s.value;else delete M[s.dataset.uid];});
     try{await db.collection("acces").doc("config").update({membres:M,modifieLe:new Date().toISOString(),modifiePar:cur.uid});
       /* noms affichés dans le journal des interventions : seul le DAF peut les modifier */
@@ -142,11 +168,18 @@ function patchNestedArrays(){const F=firebase.firestore;if(!F||F.__btTab)return;
     const data=P.data;if(data.__btTab)continue;const w=function(...a){const d=data.apply(this,a);return d===undefined?d:dec(d);};w.__btTab=true;P.data=w;}
 }
 window.BT_TAB={enc,dec};
+/* déconnexion automatique après 30 minutes sans activité */
+const INACTIF_MIN=30;
+function inactivite(){let last=Date.now();const bump=()=>{last=Date.now();};["mousemove","mousedown","keydown","touchstart","scroll","wheel"].forEach(t=>window.addEventListener(t,bump,{passive:true,capture:true}));
+  setInterval(()=>{if(!cur||Date.now()-last<INACTIF_MIN*60000)return;try{sessionStorage.setItem("bt_inactif","1");}catch(e){}auth.signOut().then(()=>location.reload());},30000);}
 function start(){
   addCss();
   if(!CFG||!CFG.apiKey||/A_REMPLIR/.test(CFG.apiKey)){document.body.appendChild(el(`<div id="bt-login"><div class="box"><h1>Configuration manquante</h1><p>Le fichier config.js ne contient pas encore les paramètres du projet Firebase de BENIN TOURS. Voir le guide d'installation, étape 3.</p></div></div>`));return;}
   firebase.initializeApp(CFG);patchNestedArrays();auth=firebase.auth();fs=firebase.firestore();
+  /* la session se ferme à la fermeture du navigateur (pas de connexion permanente sur un poste partagé) */
+  try{auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);}catch(e){}
   try{fs.settings({ignoreUndefinedProperties:true,merge:true});}catch(e){}
+  inactivite();
   auth.onAuthStateChanged(async u=>{if(u){try{const p=await fs.collection("profils").doc(u.uid).get();if(p.exists)profilsCache[u.uid]=p.data().nom||"";}catch(e){}afterLogin(u);}else loginScreen();});
 }
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start();

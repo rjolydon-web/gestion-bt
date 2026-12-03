@@ -40,6 +40,7 @@ const srv = http.createServer((q, r) => {
 }).listen(8765);
 
 const br = await chromium.launch();
+const MDP = {};
 async function session(who) {
   const ctx = await br.newContext();
   await ctx.route(/gstatic\.com\/firebasejs\/.*\/(firebase-[a-z-]+\.js)/, (rt, rq) => rt.fulfill({ path: join(FB, rq.url().split("/").pop()), contentType: "text/javascript" }));
@@ -47,8 +48,16 @@ async function session(who) {
   const pg = await ctx.newPage();
   pg.on("pageerror", e => console.error(`[${who}] erreur JS : ${e.message}`));
   await pg.goto("http://127.0.0.1:8765/#saisie");
-  await pg.fill("#bt-em", `${who}@bt.bj`); await pg.fill("#bt-pw", "motdepasse1"); await pg.click("#bt-go");
-  await pg.waitForSelector("#bt-side", { timeout: 20000 });
+  await pg.fill("#bt-em", `${who}@bt.bj`); await pg.fill("#bt-pw", MDP[who] || "motdepasse1"); await pg.click("#bt-go");
+  await pg.waitForSelector("#bt-side, #bt-n1", { timeout: 20000 });
+  if (await pg.$("#bt-n1")) {
+    /* première connexion : mot de passe personnel obligatoire */
+    await pg.fill("#bt-n1", "court"); await pg.fill("#bt-n2", "court"); await pg.click("#bt-nok");
+    ok(/au moins 10/.test(await pg.textContent("#bt-ne")), `${who} : mot de passe trop court refusé`);
+    MDP[who] = "Perso2026" + who; await pg.fill("#bt-n1", MDP[who]); await pg.fill("#bt-n2", MDP[who]); await pg.click("#bt-nok");
+    await pg.waitForSelector("#bt-side", { timeout: 20000 });
+    ok(true, `${who} : mot de passe personnel choisi à la première connexion`);
+  }
   return pg;
 }
 const toastTxt = pg => pg.waitForFunction(() => { const t = document.querySelector("#toast"); return t && !t.hidden && t.textContent; }, null, { timeout: 15000 }).then(h => h.jsonValue());
@@ -96,5 +105,15 @@ try {
   await pg.waitForTimeout(2500);
   const j = await pg.textContent("#main");
   ok(/Création/.test(j) && /OD-2026-0001|OD-\d{4}-0001/.test(j), "le DAF voit la création dans le journal des interventions");
+  /* 5. cumul de droits incompatibles refusé */
+  await pg.goto("http://127.0.0.1:8765/#roles");
+  await pg.waitForSelector(`[data-rm="${U.nelly}|ac"]`);
+  await pg.check(`[data-rm="${U.nelly}|ac"]`);
+  await pg.waitForSelector(".msg.bad");
+  ok(/saisir et valider/.test(await pg.textContent(".msg.bad")), "cumul Comptable + Agent comptable signalé");
+  await pg.click("#rl_save");
+  ok(/incompatibles/.test(await toastTxt(pg)), "enregistrement du cumul refusé");
+  const R = await admin(async db => (await getDoc(doc(db, "parametres/roles"))).data());
+  ok(!R.membres[U.nelly].roles.includes("ac"), "rôles inchangés en base");
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
