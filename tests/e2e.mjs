@@ -163,6 +163,11 @@ try {
   const ta = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
   ok(ta.some(t => /^4111ARTS \| ARTS ET VIE \|.*\| 1 000 \| –$/.test(t)) && ta.some(t => /^4114ABDT \| ABDT \|.*\| 300 \| –$/.test(t)) && ta.some(t => /^411 \| Total 411 · Clients \|.*\| 1 800 \| –$/.test(t)) && !ta.some(t => /70611000|5711/.test(t)), "balance auxiliaire : un solde par tiers, total par compte collectif");
   if (process.env.SHOT2) await pg.screenshot({ path: process.env.SHOT2, fullPage: true });
+  await pg.selectOption("#bmode", "C");
+  await pg.waitForFunction(() => /Journal centralisateur/.test(document.querySelector("#main h1, #main").textContent), null, { timeout: 5000 });
+  const tc = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  ok(tc.includes("03/2026 | VTE Ventes | 3 | 1 800 | 1 800") && tc.includes(" | Total mars 2026 | 3 | 1 800 | 1 800") && tc.some(t => /TOTAL GÉNÉRAL \| 5 \| 3 000 \| 3 000$/.test(t)), "journal centralisateur : VTE de mars 2026 = 3 pièces, 1 800");
+  if (process.env.SHOT3) await pg.screenshot({ path: process.env.SHOT3, fullPage: true });
   await pg.selectOption("#bmode", "");
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();

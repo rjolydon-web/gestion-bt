@@ -568,14 +568,33 @@ function balLignes(){if(S.bmode==="T")return balAux();const {from,to,L}=balData(
   const T={oD:0,oC:0,mD:0,mC:0,sD:0,sC:0};L.forEach(r=>{for(const k in T)T[k]+=r[k];});
   return {from,to,out,T,L};}
 const BAL_COLS=["oD","oC","mD","mC","sD","sC"];
-function vBalance(){const {from,to,out,T}=balLignes(),eq=(a,b)=>Math.abs(a-b)<1,ok=eq(T.oD,T.oC)&&eq(T.mD,T.mC)&&eq(T.sD,T.sC),vo=S.bval==="V",lv=S.bniv||"99";
+/* journal centralisateur : total des mouvements de chaque journal, mois par mois */
+function centralData(){const from=S.bf||`${S.ex}-01-01`,to=S.bt||`${S.ex}-12-31`,vo=S.bval==="V",M={};
+  for(const p of allPieces()){if(vo&&p.statut!=="Validée")continue;const d=String(p.date||"");if(d<from||d>to)continue;const ym=d.slice(0,7),k=ym+"|"+p.journal,o=M[k]||(M[k]={ym,j:p.journal,n:0,d:0,c:0});
+    o.n++;(p.lignes||[]).forEach(l=>{o.d+=+l.debit||0;o.c+=+l.credit||0;});}
+  const R=Object.values(M).sort((a,b)=>a.ym.localeCompare(b.ym)||String(a.j).localeCompare(String(b.j)));return {from,to,R};}
+function vCentral(){const {from,to,R}=centralData(),vo=S.bval==="V",jl=c=>(JOURNAUX.find(x=>x.c===c)||{}).l||"";
+  const T={n:0,d:0,c:0},J={};let rows="",cur=null,st=null;
+  const sub=()=>{if(cur)rows+=`<tr class="tot" style="font-size:12px"><td></td><td>Total ${esc(ymLib(cur))}</td><td class="n">${st.n}</td><td class="n">${fm(st.d)}</td><td class="n">${fm(st.c)}</td></tr>`;};
+  R.forEach(r=>{if(r.ym!==cur){sub();cur=r.ym;st={n:0,d:0,c:0};}for(const k of ["n","d","c"]){st[k]+=r[k];T[k]+=r[k];}const q=J[r.j]||(J[r.j]={n:0,d:0,c:0});q.n+=r.n;q.d+=r.d;q.c+=r.c;
+    rows+=`<tr><td class="code">${esc(r.ym.slice(5,7)+"/"+r.ym.slice(0,4))}</td><td><b>${esc(r.j)}</b> ${esc(jl(r.j))}${Math.abs(r.d-r.c)>0.5?' <span class="pill p-bad">déséquilibré</span>':""}</td><td class="n">${r.n}</td><td class="n">${fm(r.d)}</td><td class="n">${fm(r.c)}</td></tr>`;});sub();
+  const recap=Object.keys(J).sort().map(j=>`<tr><td class="code">${esc(j)}</td><td>${esc(jl(j))}</td><td class="n">${J[j].n}</td><td class="n">${fm(J[j].d)}</td><td class="n">${fm(J[j].c)}</td></tr>`).join("");
+  return head("Journal centralisateur",`Total des mouvements de chaque journal, mois par mois, du ${dfr(from)} au ${dfr(to)}. Le total général doit être égal aux mouvements de la balance générale.`,`<button class="btn" id="bal_print">Imprimer</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
+  `<div class="panel row" style="margin-bottom:16px"><label class="f" for="bf">Du<input type="date" id="bf" value="${from}"></label><label class="f" for="bt">Au<input type="date" id="bt" value="${to}"></label>
+   <label class="f" for="bmode">Balance<select id="bmode"><option value="">Générale</option><option value="T">Auxiliaire des tiers</option><option value="C" selected>Journal centralisateur</option></select></label>
+   <label class="f" for="bval">Écritures<select id="bval"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label></div>
+  <div id="etatdoc"><div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · Journal centralisateur du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
+  <div class="tw"><table><thead><tr><th>Mois</th><th>Journal</th><th class="n">Pièces</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>${rows}
+   <tr class="tot" style="font-weight:700"><td></td><td>TOTAL GÉNÉRAL</td><td class="n">${T.n}</td><td class="n">${fm(T.d)}</td><td class="n">${fm(T.c)}</td></tr></tbody></table></div>
+  ${R.length?`<h3 style="margin:18px 0 6px">Récapitulatif par journal</h3><div class="tw"><table><thead><tr><th>Journal</th><th>Intitulé</th><th class="n">Pièces</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>${recap}<tr class="tot" style="font-weight:700"><td></td><td>TOTAL</td><td class="n">${T.n}</td><td class="n">${fm(T.d)}</td><td class="n">${fm(T.c)}</td></tr></tbody></table></div>`:`<div class="empty">Aucune pièce sur la période.</div>`}</div>`;}
+function vBalance(){if(S.bmode==="C")return vCentral();const {from,to,out,T}=balLignes(),eq=(a,b)=>Math.abs(a-b)<1,ok=eq(T.oD,T.oC)&&eq(T.mD,T.mC)&&eq(T.sD,T.sC),vo=S.bval==="V",lv=S.bniv||"99";
   const nb=v=>BAL_COLS.map(k=>`<td class="n">${fm(v[k])}</td>`).join("");
   const row=r=>r.k==="t"?`<tr class="tot" style="${r.len===1?"font-weight:700;background:var(--soft,#eef4f1)":"font-size:12px"}"><td class="code">${esc(r.c)}</td><td style="padding-left:${(r.len===1?0:Math.min(r.len,4))*6}px">Total ${r.len===1?"classe ":""}${esc(r.c)}${r.l?" · "+esc(r.l):""}</td>${nb(r.v)}</tr>`
     :`<tr class="${r.grp?"":"click"}" ${r.grp?"":`data-gl="${esc(r.c)}"`}><td class="code">${esc(r.c)}</td><td>${esc(r.l||"")}</td>${nb(r.v)}</tr>`;
   const aux=S.bmode==="T",titre=aux?"Balance auxiliaire des tiers":"Balance générale";
   return head(titre,aux?`Solde de chaque fournisseur, client, membre du personnel ou organisme, du ${dfr(from)} au ${dfr(to)}, avec un total par compte collectif. Le total d'un compte collectif doit être égal à son solde dans la balance générale.`:`Balance à six colonnes, du ${dfr(from)} au ${dfr(to)}, avec les totaux par compte de regroupement et par classe (SYSCOHADA révisé).`,`<button class="btn" id="bal_print">Imprimer</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
   `<div class="panel row" style="margin-bottom:16px"><label class="f" for="bf">Du<input type="date" id="bf" value="${from}"></label><label class="f" for="bt">Au<input type="date" id="bt" value="${to}"></label>
-   <label class="f" for="bmode">Balance<select id="bmode"><option value="" ${aux?"":"selected"}>Générale</option><option value="T" ${aux?"selected":""}>Auxiliaire des tiers</option></select></label>
+   <label class="f" for="bmode">Balance<select id="bmode"><option value="" ${aux?"":"selected"}>Générale</option><option value="T" ${aux?"selected":""}>Auxiliaire des tiers</option><option value="C">Journal centralisateur</option></select></label>
    ${aux?"":`<label class="f" for="bniv">Niveau<select id="bniv">${BAL_NIV.map(([v,l])=>`<option value="${v}" ${v===lv?"selected":""}>${l}</option>`).join("")}</select></label>`}
    <label class="f" for="bval">Écritures<select id="bval"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label>
    ${aux?"":`<label class="row" for="ball" style="flex:1 1 220px;align-items:center;gap:6px"><input type="checkbox" id="ball" style="width:auto" ${S.ball?"checked":""}> Afficher aussi les comptes sans mouvement</label>
@@ -586,7 +605,8 @@ function vBalance(){const {from,to,out,T}=balLignes(),eq=(a,b)=>Math.abs(a-b)<1,
   ${out.map(row).join("")}
   <tr class="tot" style="font-weight:700"><td></td><td>${aux?"TOTAL DES TIERS":"TOTAL GÉNÉRAL"}</td>${nb(T)}</tr></tbody></table></div></div>
   ${out.length?"":`<div class="empty">${aux?"Aucun tiers mouvementé sur la période.":"Aucun compte mouvementé sur la période."}</div>`}`;}
-function xBal(){const {from,to,out,T}=balLignes(),r=[["type","compte","intitule","solde_ouverture_debit","solde_ouverture_credit","mouvement_debit","mouvement_credit","solde_cloture_debit","solde_cloture_credit"]];
+function xBal(){if(S.bmode==="C"){const {from,to,R}=centralData(),r=[["mois","journal","pieces","debit","credit"]];R.forEach(x=>r.push([x.ym,x.j,x.n,nfx(x.d),nfx(x.c)]));return dl(`BT_centralisateur_${from}_${to}${S.bval==="V"?"_validees":""}.csv`,r);}
+  const {from,to,out,T}=balLignes(),r=[["type","compte","intitule","solde_ouverture_debit","solde_ouverture_credit","mouvement_debit","mouvement_credit","solde_cloture_debit","solde_cloture_credit"]];
   const L=(t,c,l,v)=>r.push([t,c,l,...BAL_COLS.map(k=>nfx(v[k]))]);
   out.forEach(x=>L(x.k==="t"?(x.len===1?"total classe":"total"):S.bmode==="T"?"tiers":x.grp?"regroupement":"compte",x.c,x.k==="t"?`Total ${x.c} ${x.l||""}`.trim():x.l,x.v));L("total général","",S.bmode==="T"?"TOTAL DES TIERS":"TOTAL GÉNÉRAL",T);
   dl(`BT_balance${S.bmode==="T"?"_tiers":""}_${from}_${to}${S.bval==="V"?"_validees":""}.csv`,r);}
