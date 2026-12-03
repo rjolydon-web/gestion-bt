@@ -2045,7 +2045,8 @@ const CR_ROWS=[["TA","Ventes de marchandises",["701"],"P"],["RA","Achats de marc
  ["TK","Revenus financiers et assimilés",["77"],"P"],["TL","Reprises de provisions et dépréciations financières",["797"],"P"],["TM","Transferts de charges financières",["787"],"P"],["RM","Frais financiers et charges assimilées",["67"],"C"],["RN","Dotations aux provisions et aux dépréciations financières",["697"],"C"],["XF","RÉSULTAT FINANCIER",null,"T",["TK","TL","TM","RM","RN"]],
  ["XG","RÉSULTAT DES ACTIVITÉS ORDINAIRES",null,"T",["XE","XF"]],["TN","Produits des cessions d'immobilisations",["82"],"P"],["TO","Autres produits HAO",["84","86","88"],"P"],["RO","Valeurs comptables des cessions d'immobilisations",["81"],"C"],["RP","Autres charges HAO",["83","85"],"C"],["XH","RÉSULTAT HORS ACTIVITÉS ORDINAIRES",null,"T",["TN","TO","RO","RP"]],
  ["RQ","Participation des travailleurs",["87"],"C"],["RS","Impôts sur le résultat",["89"],"C"],["XI","RÉSULTAT NET",null,"T",["XG","XH","RQ","RS"]]];
-const CR_NOTE={TA:"21",TB:"21",TC:"21",TD:"21",TH:"21",RA:"22",RC:"22",RE:"22",RG:"23",RH:"24",RI:"25",RJ:"26",RK:"27",RL:"28",TJ:"28",TK:"29",RM:"29",TN:"30",TO:"30",RO:"30",RP:"30",RS:"34"};
+/* renvois aux notes : ceux du modèle de liasse de la DGI (système normal) */
+const CR_NOTE={TA:"21",RA:"22",RB:"6",TB:"21",TC:"21",TD:"21",TE:"6",TF:"21",TG:"21",TH:"21",TI:"12",RC:"22",RD:"6",RE:"22",RF:"6",RG:"23",RH:"24",RI:"25",RJ:"26",RK:"27",TJ:"28",RL:"3C & 28",TK:"29",TL:"28",TM:"12",RM:"29",RN:"3C & 28",TN:"3D",TO:"30",RO:"3D",RP:"30",RQ:"30"};
 const BA_NOTE={AD:"3",AI:"3",AP:"3",AQ:"4",BB:"6",BH:"17",BI:"7",BJ:"8",BQ:"9",BR:"10",BS:"11"};
 const BP_NOTE={CA:"13",CL:"15",CM:"15",DA:"16",DC:"16",DJ:"17",DK:"18",DM:"19",DR:"20",DQ:"20"};
 function crCompute(P){const B={};balTiers(P).forEach(x=>{B[x.c]=(B[x.c]||0)+x.n;});const V={},used=new Set();
@@ -2074,7 +2075,7 @@ function prevSet(){const P=piecesEx(S.ex-1);if(P.length)return {P,src:`exercice 
 function noteDetail(P,L,sens){const B={};balTiers(P).forEach(x=>{if(pre(x.c,L))B[x.c]=(B[x.c]||0)+(sens==="C"?-x.n:x.n);});return B;}
 const NOTES=[["3A","Immobilisations brutes","mvt",["21","22","23","24","25"]],["3C","Amortissements des immobilisations","mvtA",["281","282","283","284"]],["4","Immobilisations financières","D",["26","27"]],["6","Stocks et encours","D",["3"]],["7","Clients","D",["41"]],["8","Autres créances","D",["42","43","44","45","46","47"]],["11","Disponibilités","D",["52","53","54","57","58"]],
  ["13","Capital et capitaux propres","C",["10","11","12","13"]],["15","Subventions d'investissement et provisions réglementées","C",["14","15"]],["16","Dettes financières et provisions pour risques","C",["16","17","18","19"]],["17","Fournisseurs d'exploitation","C",["40"]],["18","Dettes fiscales et sociales","C",["42","43","44"]],["19","Autres dettes et provisions pour risques à court terme","C",["45","46","47","499"]],
- ["21","Chiffre d'affaires et autres produits","C",["70","71","72","73","75"]],["22","Achats","D",["60"]],["23","Transports","D",["61"]],["24","Services extérieurs","D",["62","63"]],["25","Impôts et taxes","D",["64"]],["26","Autres charges","D",["65"]],["27A","Charges de personnel","D",["66"]],["27B","Effectifs et masse salariale","eff"],["28","Dotations et charges pour provisions et dépréciations","D",["68","69"]],["29","Charges et revenus financiers","pm",["67","77","787","797"]],["30","Autres charges et produits HAO","pm",["81","82","83","84","85","86","88"]],["34","Impôts sur le résultat","D",["89"]]];
+ ["21","Chiffre d'affaires et autres produits","C",["70","71","72","73","75"]],["22","Achats","D",["60"]],["23","Transports","D",["61"]],["24","Services extérieurs","D",["62","63"]],["25","Impôts et taxes","D",["64"]],["26","Autres charges","D",["65"]],["27A","Charges de personnel","D",["66"]],["27B","Effectifs et masse salariale","eff"],["28","Dotations et charges pour provisions et dépréciations","D",["68","69"]],["29","Charges et revenus financiers","pm",["67","77","787","797"]],["30","Autres charges et produits HAO","pm",["81","82","83","84","85","86","88"]]];
 function noteHtml(nt,P,Q){const [id,t,k,L]=nt,ex=S.ex,b="border:1px solid #000;padding:3px 5px;font-size:9pt",bn=b+";text-align:right",th=b+";background:#eee;font-weight:bold";
   const H=`<div style="font-weight:bold;font-size:11pt;margin:14px 0 4px;break-after:avoid">NOTE ${esc(id)} · ${esc(t.toUpperCase())}</div>`;
   if(k==="eff"){const at=`${ex}-12-31`,A=S.pers.filter(a=>(!a.entree||a.entree<=at)&&(!a.sortie||a.sortie>=`${ex}-01-01`)),pres=A.filter(a=>!a.sortie||a.sortie>=at),G={};pres.forEach(a=>{const r=a.regime||"Salarié",c=a.categorie||"–";const z=G[r]||(G[r]={n:0,h:0,f:0});z.n++;/^f/i.test(a.sexe||"")?z.f++:z.h++;});
@@ -2098,9 +2099,16 @@ function etatsDoc(kind){const P=allPieces(),Q=prevSet(),bN=bilanCompute(P),bQ=bi
     <div style="font-size:8.5pt;margin-top:4px">Colonne ${ex-1} : ${esc(Q.src)}. La ligne CH reprend le résultat de l'exercice précédent tant qu'il n'est pas affecté.</div></div>`;if(kind==="tout")h+=PB;}
   if(kind==="cr"||kind==="tout"){const V=bN.cr.V,W=bQ.cr.V;h+=`<div>${hd("COMPTE DE RÉSULTAT DE L'EXERCICE "+ex)}${prov}<table style="width:100%;border-collapse:collapse"><tr><td style="${th}">Réf.</td><td style="${th}">LIBELLÉS</td><td style="${th}">+/-</td><td style="${th}">Note</td><td style="${th}">Exercice ${ex}</td><td style="${th}">Exercice ${ex-1}</td></tr>
     ${CR_ROWS.map(r=>{const T=r[3]==="T",st=T?tot:b;return `<tr><td style="${st}">${r[0]}</td><td style="${st}${T?"":";padding-left:14px"}">${esc(r[1])}</td><td style="${st};text-align:center">${T?"":r[3]==="P"?"+":"-"}</td><td style="${st};text-align:center">${CR_NOTE[r[0]]||""}</td><td style="${st};text-align:right">${fm0(V[r[0]])}</td><td style="${st};text-align:right">${Q.cr?fm0(W[r[0]]):""}</td></tr>`;}).join("")}</table></div>`;if(kind==="tout")h+=PB;}
+  if(kind==="tft"||kind==="tout"){h+=`<div>${hd("TABLEAU DES FLUX DE TRÉSORERIE DE L'EXERCICE "+ex)}${prov}${tftHtml(P,Q,{b,th,tot})}</div>`;if(kind==="tout")h+=PB;}
+  if(kind==="r1"||kind==="tout"){h+=`<div>${hd("FICHE R1 · FICHE D'IDENTIFICATION ET RENSEIGNEMENTS DIVERS")}${r1Html({b,th})}</div>`;if(kind==="tout")h+=PB;}
   if(kind==="notes"||kind==="tout"){const cf=(S.param||[]).find(p=>p.id==="annexe")||{};
-    h+=`<div>${hd("NOTES ANNEXES "+ex)}${prov}<div style="font-weight:bold;font-size:11pt;margin:8px 0 4px">NOTE 1 · INFORMATIONS GÉNÉRALES ET RÈGLES ET MÉTHODES COMPTABLES</div>
+    h+=`<div>${hd("NOTES ANNEXES "+ex)}${prov}<div style="font-weight:bold;font-size:11pt;margin:8px 0 4px">NOTE 1 · DETTES GARANTIES PAR DES SÛRETÉS RÉELLES ET ENGAGEMENTS FINANCIERS</div>
+    <div style="font-size:9.5pt;text-align:justify;line-height:1.45;white-space:pre-wrap">${esc(cf.suretes||"Néant : aucune dette garantie par une sûreté réelle (hypothèque, nantissement, gage) ni engagement financier donné ou reçu à la clôture de l'exercice.")}</div>
+    <div style="font-weight:bold;font-size:11pt;margin:14px 0 4px">NOTE 2 · INFORMATIONS OBLIGATOIRES</div>
+    ${n2Sec(cf,ex,["conformite"])}
+    <div style="font-weight:bold;font-size:9.5pt;margin:6px 0 2px">${esc(N2_SEC[1][1])}</div>
     <div style="font-size:9.5pt;text-align:justify;line-height:1.45">${esc(cf.methodes||`BENIN TOURS S.A. tient sa comptabilité selon le Système comptable OHADA révisé (SYSCOHADA, Acte uniforme relatif au droit comptable et à l'information financière du 26 janvier 2017), système normal. Les comptes sont établis en francs CFA, selon le principe du coût historique et dans le respect des conventions de prudence, de permanence des méthodes, d'indépendance des exercices et d'intangibilité du bilan d'ouverture. L'exercice couvre la période du 1er janvier au 31 décembre ${ex}. Les immobilisations sont amorties selon le mode linéaire sur leur durée d'utilité. Les créances sont dépréciées lorsque leur recouvrement est compromis. Les opérations en devises sont converties au cours du jour de l'opération ; les écarts constatés au règlement sont portés en charges ou en produits financiers.`)}</div>
+    ${n2Sec(cf,ex,["derogations","complements"])}
     ${NOTES.map(n=>noteHtml(n,P,Q.P)).join("")}</div>`;}
   return h;}
 const exClosed=ex=>{const c=(S.clot||[]).find(x=>x.id===`EX-${ex}`);return !!(c&&c.statut==="Clôturé");};
@@ -2113,16 +2121,112 @@ function vEtats(){const P=allPieces(),bN=bilanCompute(P),k=S.etK||"bilan",br=P.f
   return head(`États financiers ${S.ex}`,`Bilan, compte de résultat et notes annexes au format du SYSCOHADA révisé (système normal), calculés à partir des écritures de l'exercice. Colonne N-1 : ${esc(Q.src)}.`)+
   `<div class="grid g4" style="margin-bottom:16px"><div class="panel kpi"><div class="lab">Total du bilan</div><div class="val">${fm0(bN.VA.BZ.n)}</div><div class="note">Actif net = passif ${bN.ecart?`<b class="bad">écart ${fm0(bN.ecart)}</b>`:"✓"}</div></div><div class="panel kpi"><div class="lab">Chiffre d'affaires</div><div class="val">${fm0(bN.cr.V.XB)}</div></div><div class="panel kpi"><div class="lab">Excédent brut d'exploitation</div><div class="val">${fm0(bN.cr.V.XD)}</div></div><div class="panel kpi"><div class="lab">Résultat net</div><div class="val" style="color:${bN.cr.V.XI<0?"var(--bad)":"var(--ink)"}">${fm0(bN.cr.V.XI)}</div><div class="note">${exClosed(S.ex)?"Exercice clôturé":"Exercice ouvert"}</div></div></div>`+
   (diag.length?`<div class="msg warn" style="margin-bottom:12px">${diag.map(esc).join("<br>")}</div>`:`<div class="msg ok" style="margin-bottom:12px">Contrôles de cohérence satisfaits : bilan équilibré, tous les comptes classés.</div>`)+
-  `<div class="tabs">${[["bilan","Bilan"],["cr","Compte de résultat"],["notes","Notes annexes"],["tout","Liasse complète"]].map(([a,l])=>`<button data-etk="${a}" class="${a===k?"on":""}">${l}</button>`).join("")}</div>
-  <div class="panel stack"><div class="row" style="justify-content:flex-end"><button class="btn pri" id="et_print">Imprimer</button><button class="btn" id="et_csv">Exporter (CSV)</button>${S.isOwner&&k==="notes"?`<button class="btn" id="et_meth">Modifier la note 1</button>`:""}</div>
-  ${S.etMeth?`<label class="f" for="et_mt">Texte de la note 1 (informations générales, règles et méthodes)<textarea id="et_mt" rows="8">${esc(((S.param||[]).find(p=>p.id==="annexe")||{}).methodes||"")}</textarea></label><div class="row"><button class="btn sm pri" id="et_mts">Enregistrer</button><button class="btn sm" id="et_mtx">Annuler</button></div>`:""}
-  <div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff">${etatsDoc(k)}</div></div>`;}
+  `<div class="tabs">${[["bilan","Bilan"],["cr","Compte de résultat"],["tft","Flux de trésorerie"],["r1","Fiche R1"],["notes","Notes annexes"],["tout","Liasse complète"],["dgi","Dépôt DGI (e-services)"]].map(([a,l])=>`<button data-etk="${a}" class="${a===k?"on":""}">${l}</button>`).join("")}</div>
+  <div class="panel stack"><div class="row" style="justify-content:flex-end"><button class="btn pri" id="et_print">Imprimer</button><button class="btn" id="et_csv">Exporter (CSV)</button>${S.isOwner&&k==="notes"?`<button class="btn" id="et_meth">Modifier les notes 1 et 2</button>`:""}</div>
+  ${S.etMeth?(()=>{const cf=(S.param||[]).find(p=>p.id==="annexe")||{};return [["suretes","Note 1 · Dettes garanties par des sûretés réelles et engagements financiers (vide = « Néant »)"]].concat(N2_SEC.map(([k,t])=>[k,"Note 2 · "+t+" (vide = texte proposé)"])).map(([k,t])=>`<label class="f" for="et_${k}">${esc(t)}<textarea id="et_${k}" rows="${k==="methodes"?8:4}">${esc(cf[k]||"")}</textarea></label>`).join("")+`<div class="row"><button class="btn sm pri" id="et_mts">Enregistrer</button><button class="btn sm" id="et_mtx">Annuler</button></div>`;})():""}
+  ${k==="dgi"?dgiPanel():`<div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff">${etatsDoc(k)}</div>`}</div>`;}
 function bindEtats(m,on){m.querySelectorAll("[data-etk]").forEach(b=>b.addEventListener("click",()=>{S.etK=b.dataset.etk;force();}));
-  on("#et_print","click",()=>printNow("portrait"));
+  on("#et_print","click",()=>printNow("portrait"));bindDgi(m,on);
   on("#et_meth","click",()=>{S.etMeth=true;force();});on("#et_mtx","click",()=>{S.etMeth=false;force();});
-  on("#et_mts","click",async()=>{try{await S.db.collection("parametres").doc("annexe").set({methodes:$("#et_mt").value.trim()});S.etMeth=false;toast("Note 1 enregistrée");}catch(x){toast("Refusé : "+(x.message||""));}});
+  on("#et_mts","click",async()=>{try{const d={};["suretes"].concat(N2_SEC.map(x=>x[0])).forEach(k=>d[k]=$("#et_"+k).value.trim());await S.db.collection("parametres").doc("annexe").set(d);S.etMeth=false;toast("Note 1 enregistrée");}catch(x){toast("Refusé : "+(x.message||""));}});
   on("#et_csv","click",()=>{const P=allPieces(),Q=prevSet(),a=bilanCompute(P),q=bilanCompute(Q.P),r=[["etat","ref","libelle","brut","amort_deprec","net_N","net_N-1"]];
     BA_ROWS.forEach(x=>r.push(["Bilan actif",x[0],x[1],nfx(a.VA[x[0]].b),nfx(a.VA[x[0]].a),nfx(a.VA[x[0]].n),nfx(q.VA[x[0]].n)]));BP_ROWS.forEach(x=>r.push(["Bilan passif",x[0],x[1],"","",nfx(a.VP[x[0]]),nfx(q.VP[x[0]])]));CR_ROWS.forEach(x=>r.push(["Compte de résultat",x[0],x[1],"","",nfx(a.cr.V[x[0]]),Q.cr?nfx(q.cr.V[x[0]]):""]));dl(`BT_etats_financiers_${S.ex}.csv`,r);});}
+
+/* ---------- liasse DGI (système normal) : note 2, tableau des flux de trésorerie, fiche R1, fichier XML e-services ---------- */
+const N2_SEC=[["conformite","A · Déclaration de conformité au SYSCOHADA et faits marquants de l'exercice"],["methodes","B · Règles et méthodes comptables"],["derogations","C · Dérogations aux postulats et conventions comptables"],["complements","D · Informations complémentaires relatives au bilan, au compte de résultat et au tableau des flux de trésorerie"]];
+const N2_DEF={conformite:ex=>`Les états financiers de l'exercice ${ex} sont établis conformément à l'Acte uniforme relatif au droit comptable et à l'information financière et au Système comptable OHADA révisé (système normal).`,
+  derogations:()=>"Néant : aucune dérogation aux postulats et conventions comptables.",complements:()=>"Néant."};
+const n2Sec=(cf,ex,K)=>K.map(k=>`<div style="font-weight:bold;font-size:9.5pt;margin:6px 0 2px">${esc(N2_SEC.find(x=>x[0]===k)[1])}</div><div style="font-size:9.5pt;text-align:justify;line-height:1.45;white-space:pre-wrap">${esc(cf[k]||N2_DEF[k](ex))}</div>`).join("");
+/* TFT : [réf, libellé, signe structurel, composants si total] */
+const TFT_ROWS=[["ZA","Trésorerie nette au 1er janvier (trésorerie actif N-1 - trésorerie passif N-1)","A"],
+ ["_1","Flux de trésorerie provenant des activités opérationnelles"],["FA","Capacité d'autofinancement globale (CAFG)","+"],["FB","- Variation d'actif circulant HAO (1)","-"],["FC","- Variation des stocks","-"],["FD","- Variation des créances","-"],["FE","+ Variation du passif circulant (1)","+"],
+ ["FE1","Variation du BF lié aux activités opérationnelles (FB+FC+FD+FE)","",["FB","FC","FD","FE"]],["ZB","Flux de trésorerie provenant des activités opérationnelles (somme FA à FE)","B",["FA","FB","FC","FD","FE"]],
+ ["_2","Flux de trésorerie provenant des activités d'investissement"],["FF","- Décaissements liés aux acquisitions d'immobilisations incorporelles","-"],["FG","- Décaissements liés aux acquisitions d'immobilisations corporelles","-"],["FH","- Décaissements liés aux acquisitions d'immobilisations financières","-"],["FI","+ Encaissements liés aux cessions d'immobilisations incorporelles et corporelles","+"],["FJ","+ Encaissements liés aux cessions d'immobilisations financières","+"],
+ ["ZC","Flux de trésorerie provenant des activités d'investissement (somme FF à FJ)","C",["FF","FG","FH","FI","FJ"]],
+ ["_3","Flux de trésorerie provenant du financement par les capitaux propres"],["FK","+ Augmentations de capital par apports nouveaux","+"],["FL","+ Subventions d'investissement reçues","+"],["FM","- Prélèvements sur le capital","-"],["FN","- Dividendes versés","-"],
+ ["ZD","Flux de trésorerie provenant des capitaux propres (somme FK à FN)","D",["FK","FL","FM","FN"]],
+ ["_4","Trésorerie provenant du financement par les capitaux étrangers"],["FO","+ Emprunts (2)","+"],["FP","+ Autres dettes financières diverses (3)","+"],["FQ","- Remboursements des emprunts et autres dettes financières","-"],
+ ["ZE","Flux de trésorerie provenant des capitaux étrangers (somme FO à FQ)","E",["FO","FP","FQ"]],["ZF","Flux de trésorerie provenant des activités de financement (D+E)","F",["ZD","ZE"]],
+ ["ZG","VARIATION DE LA TRÉSORERIE NETTE DE LA PÉRIODE (B+C+F)","G",["ZB","ZC","ZF"]],["ZH","Trésorerie nette au 31 décembre (G+A)","H",["ZG","ZA"]]];
+/* méthode indirecte : CAFG et variations du bilan ; flux d'investissement et de financement tirés des mouvements de l'exercice (hors à-nouveaux) */
+function tftCompute(P,Q){const a=bilanCompute(P),q=bilanCompute(Q.P),C=a.cr.V,V={};
+  const na=k=>a.VA[k].n,qa=k=>q.VA[k].n,np=k=>a.VP[k]||0,qp=k=>q.VP[k]||0;
+  const M=P.filter(p=>p.journal!=="AN"&&p.origine!=="cloture");
+  const mv=(L,sens,o={})=>M.reduce((s,p)=>{const cash=(p.lignes||[]).some(l=>/^5/.test(l.compte));if(o.cash&&!cash)return s;
+    return s+(p.lignes||[]).reduce((t,l)=>pre(l.compte,L)&&!(o.sauf&&pre(l.compte,o.sauf))?t+(sens==="D"?+l.debit||0:+l.credit||0):t,0);},0);
+  V.ZA=qa("BT")-qp("DT");
+  V.FA=C.XI-(C.RL||0)-(C.RN||0)-(C.TJ||0)-(C.TL||0)-(C.TN||0)-(C.RO||0);
+  V.FB=-(na("BA")-qa("BA"));V.FC=-(na("BB")-qa("BB"));V.FD=-(na("BG")-qa("BG"));
+  V.FE=["DI","DJ","DK","DM","DN"].reduce((s,k)=>s+np(k)-qp(k),0);
+  const fi=mv(["481","482"],"C")-mv(["481","482"],"D");
+  V.FF=-mv(["21"],"D");V.FG=-(mv(["22","23","24","25"],"D")-fi);V.FH=-mv(["26","27"],"D");
+  V.FI=mv(["821","822"],"C");V.FJ=mv(["826"],"C");
+  V.FK=mv(["101","102","103","104","105"],"C",{cash:true});V.FL=mv(["14"],"C");V.FM=-mv(["101","102","103","104"],"D",{cash:true});V.FN=-mv(["465"],"D",{cash:true});
+  V.FO=mv(["161","162","1661","1662"],"C",{cash:true});V.FP=mv(["16","18"],"C",{cash:true,sauf:["161","162","1661","1662"]});V.FQ=-mv(["16","17","18"],"D",{cash:true});
+  TFT_ROWS.forEach(r=>{if(r[3])V[r[0]]=r[3].reduce((s,k)=>s+(V[k]||0),0);});
+  Object.keys(V).forEach(k=>V[k]=Math.round(V[k]));
+  const ctl=Math.round(na("BT")-np("DT"));return {V,ctl,ecart:V.ZH-ctl};}
+function tftHtml(P,Q,st){const {V,ctl,ecart}=tftCompute(P,Q),{b,th,tot}=st;
+  return `<table style="width:100%;border-collapse:collapse"><tr><td style="${th}">Réf.</td><td style="${th}">LIBELLÉS</td><td style="${th}">Exercice ${S.ex}</td></tr>
+  ${TFT_ROWS.map(r=>r[0][0]==="_"?`<tr><td style="${b}"></td><td style="${b};font-weight:bold;font-style:italic" colspan="2">${esc(r[1])}</td></tr>`:`<tr><td style="${r[3]?tot:b}">${r[0]==="FE1"?"":r[0]}</td><td style="${r[3]?tot:b}${r[3]?"":";padding-left:14px"}">${esc(r[1])}</td><td style="${r[3]?tot:b};text-align:right">${fm0(V[r[0]])}</td></tr>`).join("")}
+  <tr><td style="${b}"></td><td style="${b}">Contrôle : trésorerie actif N - trésorerie passif N</td><td style="${b};text-align:right">${fm0(ctl)}</td></tr></table>
+  ${ecart?`<div style="font-size:9pt;color:#C00000;margin-top:4px">Écart de ${fm0(ecart)} entre ZH et la trésorerie du bilan : des mouvements d'immobilisations, de capitaux ou d'emprunts n'ont pas pu être rattachés à un flux. Vérifiez les écritures concernées avant le dépôt.</div>`:""}
+  <div style="font-size:8.5pt;margin-top:4px">(1) À l'exclusion des variations des créances et dettes liées aux activités d'investissement ou de financement. (2) Comptes 161, 162, 1661, 1662. (3) Comptes 16 sauf 161, 162, 1661, 1662, et comptes 18. Les flux d'investissement et de financement sont calculés à partir des mouvements de l'exercice ; les apports, emprunts, remboursements et dividendes retenus sont ceux réglés par la trésorerie (écritures comportant un compte de classe 5).</div>`;}
+/* fiche R1 et renseignements de la page de garde : [clé, libellé, tableau DGI, ligne DGI, valeur proposée] */
+const LIASSE_F=[["denomination","Dénomination sociale",null,null,()=>"BENIN TOURS S.A."],["sigle","Sigle usuel",null,null,()=>"BT"],["ifu","Identifiant fiscal unique (IFU, 13 chiffres)",null,null,()=>"3202588950989"],
+ ["arrete","Date d'arrêté effectif des comptes (JJ/MM/AAAA)","NO_FR1A","NO_FR1_ZB",()=>""],["greffe","Greffe","NO_FR1A","NO_FR1_ZE1",()=>"Cotonou"],["rccm","N° Registre du commerce (RCCM)","NO_FR1A","NO_FR1_ZE2",()=>""],["repertoire","N° Répertoire des entités","NO_FR1A","NO_FR1_ZF",()=>""],
+ ["cnss","N° de caisse sociale (CNSS)","NO_FR1A","NO_FR1_ZG",()=>"25885329"],["importateur","N° Code importateur","NO_FR1A","NO_FR1_ZH",()=>""],["activite","Code activité principale","NO_FR1A","NO_FR1_ZI",()=>""],
+ ["email","Adresse e-mail","NO_FR1A","NO_FR1_ZK1",()=>ADR_BT[3]||""],["codepostal","Code","NO_FR1A","NO_FR1_ZK2",()=>""],["bp","Boîte postale","NO_FR1A","NO_FR1_ZK3",()=>""],["ville","Ville","NO_FR1A","NO_FR1_ZK4",()=>"Cotonou"],
+ ["adresse","Adresse géographique complète (immeuble, rue, quartier, ville, pays)","NO_FR1A","NO_FR1_ZL",()=>ADR_BT.slice(0,3).join(", ")+", Bénin"],["capacite","% capacité de production utile","NO_FR1A","NO_FR1_ZN",()=>""],
+ ["ctNom","Personne à contacter : nom","NO_FR1A","NO_FR1_ZO1",()=>""],["ctAdr","Personne à contacter : adresse","NO_FR1A","NO_FR1_ZO2",()=>""],["ctTel","Personne à contacter : téléphone","NO_FR1A","NO_FR1_ZO3",()=>""],["ctMail","Personne à contacter : e-mail","NO_FR1A","NO_FR1_ZO4",()=>""],["ctQual","Personne à contacter : qualité","NO_FR1A","NO_FR1_ZO5",()=>""],
+ ["exNom","États financiers établis par (salarié ou expert-comptable) : nom","NO_FR1A","NO_FR1_ZP1",()=>""],["exAdr","Établis par : adresse","NO_FR1A","NO_FR1_ZP2",()=>""],["exTel","Établis par : téléphone","NO_FR1A","NO_FR1_ZP3",()=>""],["exMail","Établis par : e-mail","NO_FR1A","NO_FR1_ZP4",()=>""],
+ ["approuve","États financiers approuvés par l'Assemblée générale (Oui/Non)","NO_FR1A","NO_FR1_ZS",()=>"Non"],["sigNom","Nom du signataire des états financiers","NO_FR1A","NO_FR1_ZT",()=>""],["sigQual","Qualité du signataire","NO_FR1A","NO_FR1_ZU",()=>"Directeur Administratif et Financier"],["sigDate","Date de signature (JJ/MM/AAAA)","NO_FR1A","NO_FR1_ZV",()=>""],
+ ["forme","Forme juridique","NO_FR2A","NO_FR2A_ZX",()=>"Société anonyme"],["regime","Régime fiscal","NO_FR2A","NO_FR2A_ZY",()=>"Réel normal"],["pays","Pays du siège social","NO_FR2A","NO_FR2A_ZZ1",()=>"Bénin"],["etabs","Nombre d'établissements dans le pays","NO_FR2A","NO_FR2A_ZZ2",()=>"1"],["etabsX","Nombre d'établissements hors du pays (comptabilité distincte)","NO_FR2A","NO_FR2A_ZZ3",()=>"0"],["annee1","Première année d'exercice dans le pays","NO_FR2A","NO_FR2A_ZZ4",()=>""],["controle","Contrôle de l'entité (public, privé national, privé étranger)","NO_FR2A","NO_FR2A_1",()=>""]];
+const liasseId=()=>{const cf=(S.param||[]).find(p=>p.id==="liasse")||{},o={};LIASSE_F.forEach(([k,,,,d])=>o[k]=cf[k]!=null&&cf[k]!==""?String(cf[k]):d());return o;};
+const dmy=d=>d?`${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}`:"";
+function r1Html(st){const {b,th}=st,L=liasseId(),ex=S.ex;
+  const R=[["ZA","Exercice comptable",`du ${dmy(ex+"-01-01")} au ${dmy(ex+"-12-31")}`],["ZB","Date d'arrêté effectif des comptes",L.arrete],["ZC","Exercice précédent clos le",dmy((ex-1)+"-12-31")],["ZD","Durée de l'exercice précédent en mois","12"]]
+    .concat(LIASSE_F.filter(f=>f[2]&&f[0]!=="arrete").map(f=>[f[3].replace(/^NO_FR\d?A?_/,""),f[1],L[f[0]]]));
+  return `<table style="width:100%;border-collapse:collapse;margin-bottom:6px"><tr><td style="${b};width:30%">Dénomination sociale</td><td style="${b}"><b>${esc(L.denomination)}</b> · sigle ${esc(L.sigle)}</td></tr><tr><td style="${b}">IFU</td><td style="${b}">${esc(L.ifu)}</td></tr></table>
+  <table style="width:100%;border-collapse:collapse"><tr><td style="${th}">Réf.</td><td style="${th}">Renseignement</td><td style="${th}">Valeur</td></tr>${R.map(([c,l,v])=>`<tr><td style="${b}">${esc(c)}</td><td style="${b}">${esc(l)}</td><td style="${b}">${v?esc(v):'<span style="color:#C00000">à renseigner</span>'}</td></tr>`).join("")}</table>`;}
+/* fichier XML au format EDI e-services de la DGI, comme le produit la macro du modèle Excel officiel */
+function liasseXml(){const P=allPieces(),Q=prevSet(),a=bilanCompute(P),q=bilanCompute(Q.P),t=tftCompute(P,Q),L=liasseId(),ex=S.ex,T=[];
+  const x=v=>String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"),R=v=>String(Math.round(v||0));
+  const add=(code,lines)=>{lines=lines.filter(l=>l.k.length);if(lines.length)T.push({code,lines});};
+  const fr=tb=>{const out=[];if(tb==="NO_FR1A")out.push({l:"NO_FR1_ZA1",k:[["texte_1",dmy(ex+"-01-01")]]},{l:"NO_FR1_ZA2",k:[["texte_1",dmy(ex+"-12-31")]]});
+    LIASSE_F.filter(f=>f[2]===tb).forEach(f=>{const v=String(L[f[0]]||"").trim();if(v)out.push({l:f[3],k:[["texte_1",v.slice(0,500)]]});});
+    if(tb==="NO_FR1A")out.push({l:"NO_FR1_ZC",k:[["texte_1",dmy((ex-1)+"-12-31")]]},{l:"NO_FR1_ZD",k:[["texte_1","12"]]});return out;};
+  add("NO_FR1A",fr("NO_FR1A"));add("NO_FR2A",fr("NO_FR2A"));
+  add("NO_ACTIF",BA_ROWS.map(r=>({l:"NO_ACTIF_"+r[0],k:[["montant_1",R(a.VA[r[0]].b)],["montant_2",R(a.VA[r[0]].a)],["montant_3",R(a.VA[r[0]].n)],["montant_4",R(q.VA[r[0]].n)]]})));
+  add("NO_PASSIF",BP_ROWS.map(r=>({l:"NO_PASSIF_"+r[0],k:[["montant_1",R(a.VP[r[0]])],["montant_2",R(q.VP[r[0]])]]})));
+  add("NO_RESULTAT",CR_ROWS.map(r=>({l:"NO_RESULTAT_"+r[0],k:[["montant_1",R(a.cr.V[r[0]])]].concat(Q.cr?[["montant_2",R(q.cr.V[r[0]])]]:[])})));
+  add("NO_TFT",TFT_ROWS.filter(r=>r[0][0]!=="_").map(r=>({l:"NO_TFT_"+r[0],k:[["montant_1",R(t.V[r[0]])]]})));
+  const cf=(S.param||[]).find(p=>p.id==="annexe")||{};
+  add("NO_NOTE2",N2_SEC.map(([k],i)=>({l:"NO_NOTE2_"+(i+1),k:[["texte_1",String(cf[k]||(N2_DEF[k]?N2_DEF[k](ex):"")).trim().slice(0,500)]].filter(z=>z[1])})));
+  const body=T.map(tb=>`<tab><idEdiType>${tb.code}</idEdiType><data>${tb.lines.map(li=>`<line><l>${li.l}</l>${li.k.map(([id,o])=>`<k><id>${id}</id><o>${x(o)}</o></k>`).join("")}</line>`).join("")}</data></tab>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<EDI><infos><rContribuable>${x(L.ifu)}</rContribuable><idImpotNature>LIASSE_NO</idImpotNature><idExercice>${ex}</idExercice></infos><tabs>${body}</tabs></EDI>\r\n`;}
+function dgiChecks(){const P=allPieces(),Q=prevSet(),b=bilanCompute(P),t=tftCompute(P,Q),L=liasseId(),E=[];
+  if(!/^\d{13}$/.test(L.ifu))E.push("L'IFU doit compter 13 chiffres.");
+  if(b.ecart)E.push(`Le bilan n'est pas équilibré (écart ${fm0(b.ecart)}).`);
+  if(b.nc.length||b.cr.nc.length)E.push("Des comptes ne sont pas classés dans le bilan ou le compte de résultat (voir l'onglet Bilan).");
+  if(t.ecart)E.push(`Le tableau des flux de trésorerie présente un écart de contrôle de ${fm0(t.ecart)}.`);
+  if(P.some(p=>p.statut!=="Validée"))E.push("Des pièces sont encore en brouillard.");
+  if(!exClosed(S.ex))E.push(`L'exercice ${S.ex} n'est pas clôturé.`);
+  const miss=LIASSE_F.filter(f=>f[2]&&!L[f[0]]&&!["importateur","capacite","codepostal","repertoire","annee1","controle"].includes(f[0])).map(f=>f[1]);
+  if(miss.length)E.push("Renseignements de la fiche R1 à compléter : "+miss.join(", ")+".");
+  return E;}
+function dgiPanel(){const L=liasseId(),own=S.isOwner,E=dgiChecks();
+  return `<div class="stack"><div class="msg ${E.length?"warn":"ok"}">${E.length?"Points à revoir avant le dépôt :<br>"+E.map(esc).join("<br>"):"Contrôles satisfaits : la liasse peut être déposée."}</div>
+  <p class="muted" style="font-size:13px">Le fichier XML reprend le format du modèle Excel officiel de la DGI (états financiers normalisés, système normal) : fiche R1, renseignements de la fiche R2, bilan actif et passif, compte de résultat, tableau des flux de trésorerie et note 2. Il se charge à l'étape 1 de la déclaration des états financiers sur e-services. Les autres notes et fiches (R2 détail des activités, R3 dirigeants, notes 3 à 35) restent à saisir sur e-services ou dans le modèle Excel.</p>
+  <div class="row"><button class="btn pri" id="dgi_xml">Télécharger le fichier XML (e-services DGI)</button></div>
+  <h3 style="margin:8px 0 0">Renseignements de la page de garde et des fiches R1 et R2</h3>${own?"":`<p class="muted" style="font-size:12px">Seul le propriétaire de l'outil peut modifier ces renseignements.</p>`}
+  <div class="grid g2">${LIASSE_F.map(([k,l])=>`<label class="f" for="lf_${k}">${esc(l)}<input id="lf_${k}" value="${esc(L[k])}" ${own?"":"disabled"}></label>`).join("")}</div>
+  ${own?`<div class="row"><button class="btn pri" id="dgi_save">Enregistrer les renseignements</button></div>`:""}</div>`;}
+function dlText(name,text,mime){const a=document.createElement("a"),u=URL.createObjectURL(new Blob([text],{type:mime}));a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove();},500);}
+function bindDgi(m,on){on("#dgi_xml","click",()=>{const L=liasseId(),d=new Date(),z=n=>String(n).padStart(2,"0");
+    dlText(`NO-LIASSE_NO-${L.ifu}-${z(d.getDate())}${z(d.getMonth()+1)}${d.getFullYear()}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.xml`,liasseXml(),"application/xml");logA("Export","liasse",String(S.ex),null,{exercice:S.ex,format:"XML e-services DGI"});});
+  on("#dgi_save","click",async()=>{const d={};LIASSE_F.forEach(([k])=>d[k]=$("#lf_"+k).value.trim());if(d.ifu&&!/^\d{13}$/.test(d.ifu)){toast("L'IFU doit compter 13 chiffres.");return;}
+    try{await S.db.collection("parametres").doc("liasse").set(d);toast("Renseignements de la liasse enregistrés");}catch(x){toast("Refusé : "+(x.message||""));}});}
 
 /* ---------- clôture de l'exercice et à-nouveaux ---------- */
 const EX_CHK=[["amort","Les dotations aux amortissements de l'exercice sont comptabilisées"],["prov","Les dépréciations et provisions (créances douteuses, risques) sont comptabilisées"],["regul","Les charges à payer, produits à recevoir et charges ou produits constatés d'avance sont comptabilisés"],["stock","Les stocks de fin d'exercice sont comptabilisés (le cas échéant)"],["rappro","Les rapprochements bancaires de décembre sont validés"],["lettre","Les comptes de tiers sont lettrés et les soldes justifiés"],["impot","L'impôt sur le résultat (ou l'impôt minimum forfaitaire) est comptabilisé"]];
