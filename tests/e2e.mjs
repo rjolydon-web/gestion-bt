@@ -46,7 +46,8 @@ async function session(who) {
   await ctx.route(/gstatic\.com\/firebasejs\/.*\/(firebase-[a-z-]+\.js)/, (rt, rq) => rt.fulfill({ path: join(FB, rq.url().split("/").pop()), contentType: "text/javascript" }));
   await ctx.route(/fonts\.googleapis\.com/, rt => rt.fulfill({ body: "" }));
   const pg = await ctx.newPage();
-  pg.on("pageerror", e => console.error(`[${who}] erreur JS : ${e.message}`));
+  pg.on("pageerror", e => console.error(`[${who}] erreur JS : ${e.message} ${process.env.STACK ? e.stack : ""}`));
+  if (process.env.CONSOLE) pg.on("console", m => console.log(`[${who}] ${m.type()} ${m.text()}`));
   await pg.goto("http://127.0.0.1:8765/#saisie");
   await pg.fill("#bt-em", `${who}@bt.bj`); await pg.fill("#bt-pw", MDP[who] || "motdepasse1"); await pg.click("#bt-go");
   await pg.waitForSelector("#bt-side, #bt-n1", { timeout: 20000 });
@@ -85,8 +86,10 @@ try {
   /* 2. Crésus (agent comptable) valide */
   pg = await session("cresus");
   await pg.click('button[data-jr="OD"]');
-  await pg.click("#jr_valall"); await pg.click("#jr_valall");
-  const t2 = await toastTxt(pg); ok(/1 pièce\(s\) validée/.test(t2), `Crésus valide (${t2})`);
+  await pg.waitForFunction(() => /OD-2026-0001/.test(document.querySelector("#main").textContent), null, { timeout: 15000 });
+  /* le bouton demande une confirmation ; un rafraîchissement de l'écran entre les deux clics la remet à zéro */
+  for (let k = 0; k < 6 && await pg.$("#jr_valall"); k++) { await pg.click("#jr_valall").catch(() => {}); await pg.waitForTimeout(700); }
+  const t2 = await toastTxt(pg).catch(async () => { await pg.screenshot({ path: "/tmp/claude-0/val.png" }); return "pas de message"; }); ok(/1 pièce\(s\) validée/.test(t2), `Crésus valide (${t2})`);
   const v = await admin(async db => (await getDoc(doc(db, "pieces/" + P[0].id))).data());
   ok(v.statut === "Validée" && v.validePar === U.cresus, "pièce validée par Crésus");
   await pg.context().close();
@@ -115,5 +118,82 @@ try {
   ok(/incompatibles/.test(await toastTxt(pg)), "enregistrement du cumul refusé");
   const R = await admin(async db => (await getDoc(doc(db, "parametres/roles"))).data());
   ok(!R.membres[U.nelly].roles.includes("ac"), "rôles inchangés en base");
+
+  /* 6. n° de pièce pris au même instant par un autre poste : la pièce passe au n° suivant */
+  await admin(db => setDoc(doc(db, "numeros/OD~OD-2026-0002"), { journal: "OD", numero: "OD-2026-0002", piece: "autre-poste", by: U.nelly }));
+  await pg.goto("http://127.0.0.1:8765/#saisie");
+  await pg.click('button[data-jr="OD"]');
+  await pg.click("#newp");
+  ok(await pg.inputValue("#pnum") === "OD-2026-0002", "n° proposé : OD-2026-0002");
+  await pg.fill("#l0c", "5711"); await pg.fill("#l0l", "Approvisionnement caisse"); await pg.fill("#l0d", "200");
+  await pg.fill("#l1c", "5211"); await pg.fill("#l1k", "200");
+  await pg.click("#savep");
+  const t6 = await pg.waitForFunction(() => { const t = document.querySelector("#toast"); return t && !t.hidden && /enregistrée/.test(t.textContent) && t.textContent; }, null, { timeout: 15000 }).then(h => h.jsonValue()).catch(async () => "pas de message : " + await pg.textContent("#perr"));
+  const P6 = await admin(async db => (await getDocs(collection(db, "pieces"))).docs.map(d => d.data()).filter(p => p.journal === "OD").map(p => p.numero).sort());
+  const N6 = await admin(async db => (await getDoc(doc(db, "numeros/OD~OD-2026-0003"))).data());
+  ok(/OD-2026-0003 enregistrée/.test(t6) && P6.join() === "OD-2026-0001,OD-2026-0003" && N6 && N6.by === U.daf, `n° déjà pris : la pièce est enregistrée sous OD-2026-0003 (${t6})`);
+
+  ok(await pg.evaluate(async () => { const X = await loadXLSX(); return !!(X && X.utils && X.version === "0.18.5"); }), "bibliothèque Excel servie par l'outil, empreinte vérifiée");
+
+  /* 7. balance hiérarchique à six colonnes */
+  await admin(async db => {
+    for (const [c, l] of [["4111ARTS", "ARTS ET VIE"], ["4111SIMA", "FONDATION SIMA"], ["4114ABDT", "ABDT"], ["70611000", "Circuits"]]) await setDoc(doc(db, "comptes/" + c), { c, l, t: "" });
+    const P = (n, d, L) => setDoc(doc(db, "pieces/v" + n), { journal: "VTE", numero: `VTE-2026-000${n}`, date: d, exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: L });
+    await P(1, "2026-03-05", [{ compte: "4111ARTS", debit: 1000, credit: 0 }, { compte: "70611000", debit: 0, credit: 1000 }]);
+    await P(2, "2026-03-06", [{ compte: "4111SIMA", debit: 500, credit: 0 }, { compte: "70611000", debit: 0, credit: 500 }]);
+    await P(3, "2026-03-07", [{ compte: "4114ABDT", debit: 300, credit: 0 }, { compte: "70611000", debit: 0, credit: 300 }]);
+  });
+  await pg.goto("http://127.0.0.1:8765/#balance");
+  await pg.waitForFunction(() => /4114ABDT/.test(document.querySelector("#main").textContent), null, { timeout: 15000 });
+  const tx = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  const has = re => tx.some(t => re.test(t));
+  ok(has(/^4111 \| Total 4111 · Clients \|.*\| 1 500 \| – \| 1 500 \| –$/), "total 4111 (ARTS + SIMA) = 1 500");
+  ok(has(/^411 \| Total 411 · Clients \|.*\| 1 800 \| – \| 1 800 \| –$/), "total 411 Clients = 1 800");
+  ok(has(/^41 \| Total 41 · Clients et comptes rattachés/), "total 41 Clients et comptes rattachés");
+  ok(has(/^4 \| Total classe 4 · Comptes de tiers/), "total classe 4");
+  ok(has(/^7 \| Total classe 7.*1 800$/), "total classe 7 = 1 800");
+  ok(has(/TOTAL GÉNÉRAL/), "total général");
+  ok((await pg.$$("#main thead th")).length === 11, "six colonnes de montants");
+  await pg.selectOption("#bniv", "2");
+  await pg.waitForTimeout(500);
+  const niv2 = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => t.cells[0].textContent.trim()));
+  ok(niv2.includes("41") && !niv2.includes("4111ARTS"), "niveau « comptes principaux » : 41 sans le détail");
+  await pg.selectOption("#bmode", "T");
+  await pg.waitForFunction(() => /Balance auxiliaire des tiers/.test(document.querySelector("#main").textContent), null, { timeout: 5000 });
+  const ta = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  ok(ta.some(t => /^4111ARTS \| ARTS ET VIE \|.*\| 1 000 \| –$/.test(t)) && ta.some(t => /^4114ABDT \| ABDT \|.*\| 300 \| –$/.test(t)) && ta.some(t => /^411 \| Total 411 · Clients \|.*\| 1 800 \| –$/.test(t)) && !ta.some(t => /70611000|5711/.test(t)), "balance auxiliaire : un solde par tiers, total par compte collectif");
+  if (process.env.SHOT2) await pg.screenshot({ path: process.env.SHOT2, fullPage: true });
+  await pg.selectOption("#bmode", "C");
+  await pg.waitForFunction(() => /Récapitulatif par journal/.test(document.querySelector("#main").textContent), null, { timeout: 5000 });
+  const tc = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  ok(tc.includes("03/2026 | VTE Ventes | 3 | 1 800 | 1 800") && tc.includes(" | Total mars 2026 | 3 | 1 800 | 1 800") && tc.some(t => /TOTAL GÉNÉRAL \| 5 \| 3 000 \| 3 000$/.test(t)), "journal centralisateur : VTE de mars 2026 = 3 pièces, 1 800");
+  if (process.env.SHOT3) await pg.screenshot({ path: process.env.SHOT3, fullPage: true });
+  await pg.selectOption("#bmode", "");
+  /* 8. extourne d'une pièce au 1er du mois suivant */
+  await pg.goto("http://127.0.0.1:8765/#saisie");
+  await pg.click('button[data-jr="VTE"]');
+  await pg.click("text=VTE-2026-0001");
+  await pg.click("#pc_ext");
+  ok(await pg.inputValue("#pdate") === "2026-04-01" && await pg.inputValue("#l0c") === "4111ARTS" && await pg.inputValue("#l0k") === "1000", "extourne préparée au 01/04/2026, sens inversé");
+  /* 9. liasse DGI : tableau des flux de trésorerie et fichier XML e-services */
+  await pg.goto("http://127.0.0.1:8765/#etats");
+  await pg.click('[data-etk="tft"]');
+  await pg.waitForFunction(() => /TABLEAU DES FLUX DE TRÉSORERIE/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
+  const tft = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll("#etatdoc tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim())).filter(c => c.length === 3 && /^[A-Z]{2}$/.test(c[0])).map(c => [c[0], c[2]])));
+  ok(tft.FA === "1 800" && tft.FD === "-1 800" && tft.ZB === "0" && tft.ZH === "0" && !/Écart de/.test(await pg.textContent("#etatdoc")), `TFT : CAFG 1 800, variation des créances -1 800, trésorerie de clôture cohérente (${JSON.stringify(tft)})`);
+  await pg.click('[data-etk="dgi"]');
+  await pg.waitForSelector("#dgi_xml");
+  await pg.fill("#lf_rccm", "RB/COT/07 B 1234"); await pg.click("#dgi_save");
+  await pg.waitForFunction(() => /enregistrés/.test(document.querySelector("#toast").textContent), null, { timeout: 10000 });
+  const [dlx] = await Promise.all([pg.waitForEvent("download"), pg.click("#dgi_xml")]);
+  const xml = readFileSync(await dlx.path(), "utf8"); if (process.env.XMLOUT) (await import("node:fs")).writeFileSync(process.env.XMLOUT, xml);
+  ok(/^NO-LIASSE_NO-3202588950989-\d{8}-\d{6}\.xml$/.test(dlx.suggestedFilename()), `nom du fichier au format DGI (${dlx.suggestedFilename()})`);
+  ok(xml.includes("<infos><rContribuable>3202588950989</rContribuable><idImpotNature>LIASSE_NO</idImpotNature><idExercice>2026</idExercice></infos>")
+    && xml.includes("<line><l>NO_ACTIF_BI</l><k><id>montant_1</id><o>1800</o></k>")
+    && xml.includes("<line><l>NO_RESULTAT_TC</l><k><id>montant_1</id><o>1800</o></k>")
+    && xml.includes("<line><l>NO_PASSIF_CJ</l><k><id>montant_1</id><o>1800</o></k>")
+    && xml.includes("<line><l>NO_TFT_ZH</l><k><id>montant_1</id><o>0</o></k>")
+    && xml.includes("<line><l>NO_FR1_ZE2</l><k><id>texte_1</id><o>RB/COT/07 B 1234</o></k></line>"), "fichier XML e-services : identification, bilan, compte de résultat, TFT, fiche R1");
+  if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }

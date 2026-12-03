@@ -137,16 +137,33 @@ service cloud.firestore {
       allow read: if niv(3);
       allow write: if niv(3);
     }
+    /* n° de pièce unique par journal : un verrou numeros/{journal~n°} est créé avec la pièce, dans la même écriture */
+    function cleNum(d) { return d.get("journal", "") + "~" + string(d.get("numero", "")).replace("/", "_"); }
+    function numReserve(id) {
+      return existsAfter(/databases/$(database)/documents/numeros/$(cleNum(nouv())))
+        && getAfter(/databases/$(database)/documents/numeros/$(cleNum(nouv()))).data.piece == id;
+    }
     match /pieces/{id} {
       allow read: if niv(1);
       allow create: if niv(3) && auteurCreation() && !moisClos(nouv().get("date", ""))
-        && (niv(4) || !pieceValidee(nouv()));
+        && (niv(4) || !pieceValidee(nouv())) && numReserve(id);
       allow update: if niv(3) && auteurModif() && !pieceValidee(anc())
         && !moisClos(anc().get("date", "")) && !moisClos(nouv().get("date", ""))
-        && validationPieceOk();
+        && validationPieceOk() && (cleNum(nouv()) == cleNum(anc()) || numReserve(id));
       /* seule exception : à la réouverture d'un exercice, le DAF retire la pièce d'à-nouveaux issue de la clôture */
       allow delete: if niv(3) && !moisClos(anc().get("date", ""))
         && (!pieceValidee(anc()) || (niv(4) && anc().get("origine", "") == "cloture"));
+    }
+    match /numeros/{k} {
+      allow read: if niv(1);
+      allow create: if niv(3) && nouv().keys().hasOnly(["journal", "numero", "piece", "by"])
+        && nouv().by == uid() && k == cleNum(nouv())
+        && getAfter(/databases/$(database)/documents/pieces/$(nouv().piece)).data.get("numero", "") == nouv().numero
+        && getAfter(/databases/$(database)/documents/pieces/$(nouv().piece)).data.get("journal", "") == nouv().journal;
+      allow update: if false;
+      /* le verrou se libère quand sa pièce est supprimée ou renumérotée */
+      allow delete: if niv(3) && (!existsAfter(/databases/$(database)/documents/pieces/$(anc().piece))
+        || cleNum(getAfter(/databases/$(database)/documents/pieces/$(anc().piece)).data) != k);
     }
     match /engagements/{id} {
       allow read: if niv(1);
