@@ -100,13 +100,14 @@ async function accesPanel(){
   const o=el(`<div id="bt-acc"><div class="box"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Accès à l'outil</h2><button class="btn sm" id="bt-accx" type="button">Fermer</button></div>
    <p class="muted" style="margin:0;font-size:13px">Pour ajouter quelqu'un : créez son compte dans la console Firebase (Authentication &gt; Users &gt; Ajouter un utilisateur), puis demandez-lui de se connecter une fois : il apparaît alors dans ce tableau. Choisissez son niveau et enregistrez. Le niveau Éditeur est nécessaire pour saisir ; les rôles (comptable, agent comptable…) se cochent ensuite dans « Utilisateurs et rôles ». La paie reste réservée au propriétaire.</p>
    <table><thead><tr><th>Nom</th><th>E-mail</th><th>Dernière connexion</th><th>Niveau d'accès</th></tr></thead><tbody>
-   ${P.sort((a,b)=>(a.nom||"").localeCompare(b.nom||"")).map(p=>`<tr><td><input data-nom="${esc(p.id)}" value="${esc(p.nom||"")}" ${p.id===cur.uid?"":"disabled"}></td><td>${esc(p.email||"")}</td><td>${esc((p.vu||"").slice(0,10).split("-").reverse().join("/"))}</td><td>${p.id===acces.proprietaire?"<b>Propriétaire (DAF)</b>":`<select data-uid="${esc(p.id)}">${NIV.map(([v,l])=>`<option value="${v}" ${(M[p.id]||"")===v?"selected":""}>${l}</option>`).join("")}</select>`}</td></tr>`).join("")}
+   ${P.sort((a,b)=>(a.nom||"").localeCompare(b.nom||"")).map(p=>`<tr><td><input data-nom="${esc(p.id)}" data-nom0="${esc(p.nom||"")}" value="${esc(p.nom||"")}"></td><td>${esc(p.email||"")}</td><td>${esc((p.vu||"").slice(0,10).split("-").reverse().join("/"))}</td><td>${p.id===acces.proprietaire?"<b>Propriétaire (DAF)</b>":`<select data-uid="${esc(p.id)}">${NIV.map(([v,l])=>`<option value="${v}" ${(M[p.id]||"")===v?"selected":""}>${l}</option>`).join("")}</select>`}</td></tr>`).join("")}
    </tbody></table><div><button class="btn pri" id="bt-accs" type="button">Enregistrer</button></div></div></div>`);
   document.body.appendChild(o);
   o.querySelector("#bt-accx").addEventListener("click",()=>o.remove());
   o.querySelector("#bt-accs").addEventListener("click",async()=>{o.querySelectorAll("[data-uid]").forEach(s=>{if(s.value)M[s.dataset.uid]=s.value;else delete M[s.dataset.uid];});
     try{await db.collection("acces").doc("config").update({membres:M,modifieLe:new Date().toISOString(),modifiePar:cur.uid});
-      const n=o.querySelector(`[data-nom="${cur.uid}"]`);if(n&&n.value.trim())await db.collection("profils").doc(cur.uid).set({nom:n.value.trim()},{merge:true});
+      /* noms affichés dans le journal des interventions : seul le DAF peut les modifier */
+      for(const n of o.querySelectorAll("[data-nom]")){const v=n.value.trim();if(v&&v!==n.dataset.nom0)await db.collection("profils").doc(n.dataset.nom).set({nom:v},{merge:true});}
       o.remove();alert("Accès enregistrés.");}catch(e){alert("Enregistrement refusé : "+(e.message||""));}});
 }
 
