@@ -47,6 +47,7 @@ async function session(who) {
   await ctx.route(/fonts\.googleapis\.com/, rt => rt.fulfill({ body: "" }));
   const pg = await ctx.newPage();
   pg.on("pageerror", e => console.error(`[${who}] erreur JS : ${e.message}`));
+  if (process.env.CONSOLE) pg.on("console", m => console.log(`[${who}] ${m.type()} ${m.text()}`));
   await pg.goto("http://127.0.0.1:8765/#saisie");
   await pg.fill("#bt-em", `${who}@bt.bj`); await pg.fill("#bt-pw", MDP[who] || "motdepasse1"); await pg.click("#bt-go");
   await pg.waitForSelector("#bt-side, #bt-n1", { timeout: 20000 });
@@ -116,7 +117,21 @@ try {
   const R = await admin(async db => (await getDoc(doc(db, "parametres/roles"))).data());
   ok(!R.membres[U.nelly].roles.includes("ac"), "rôles inchangés en base");
 
-  /* 6. balance hiérarchique à six colonnes */
+  /* 6. n° de pièce pris au même instant par un autre poste : la pièce passe au n° suivant */
+  await admin(db => setDoc(doc(db, "numeros/OD~OD-2026-0002"), { journal: "OD", numero: "OD-2026-0002", piece: "autre-poste", by: U.nelly }));
+  await pg.goto("http://127.0.0.1:8765/#saisie");
+  await pg.click('button[data-jr="OD"]');
+  await pg.click("#newp");
+  ok(await pg.inputValue("#pnum") === "OD-2026-0002", "n° proposé : OD-2026-0002");
+  await pg.fill("#l0c", "5711"); await pg.fill("#l0l", "Approvisionnement caisse"); await pg.fill("#l0d", "200");
+  await pg.fill("#l1c", "5211"); await pg.fill("#l1k", "200");
+  await pg.click("#savep");
+  const t6 = await pg.waitForFunction(() => { const t = document.querySelector("#toast"); return t && !t.hidden && /enregistrée/.test(t.textContent) && t.textContent; }, null, { timeout: 15000 }).then(h => h.jsonValue()).catch(async () => "pas de message : " + await pg.textContent("#perr"));
+  const P6 = await admin(async db => (await getDocs(collection(db, "pieces"))).docs.map(d => d.data()).filter(p => p.journal === "OD").map(p => p.numero).sort());
+  const N6 = await admin(async db => (await getDoc(doc(db, "numeros/OD~OD-2026-0003"))).data());
+  ok(/OD-2026-0003 enregistrée/.test(t6) && P6.join() === "OD-2026-0001,OD-2026-0003" && N6 && N6.by === U.daf, `n° déjà pris : la pièce est enregistrée sous OD-2026-0003 (${t6})`);
+
+  /* 7. balance hiérarchique à six colonnes */
   await admin(async db => {
     for (const [c, l] of [["4111ARTS", "ARTS ET VIE"], ["4111SIMA", "FONDATION SIMA"], ["4114ABDT", "ABDT"], ["70611000", "Circuits"]]) await setDoc(doc(db, "comptes/" + c), { c, l, t: "" });
     const P = (n, d, L) => setDoc(doc(db, "pieces/v" + n), { journal: "VTE", numero: `VTE-2026-000${n}`, date: d, exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: L });

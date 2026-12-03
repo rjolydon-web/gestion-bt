@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, setDoc, updateDoc, deleteDoc, addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, updateDoc, deleteDoc, addDoc, collection, serverTimestamp, writeBatch } from "firebase/firestore";
 
 let env;
 const L = [{ compte: "6011", debit: 1000, credit: 0 }, { compte: "4011", debit: 0, credit: 1000 }];
@@ -45,16 +45,51 @@ beforeEach(async () => {
 });
 
 const as = (u, email) => env.authenticatedContext(u, { email: email || `${u}@bt.bj` }).firestore();
+/* une pièce s'écrit avec son verrou de n° (numeros/{journal~n°}) */
+const cle = p => `${p.journal}~${p.numero.replace(/\//g, "_")}`;
+const creer = (db, id, p, by, lk) => { const b = writeBatch(db); b.set(doc(db, "pieces/" + id), p); b.set(doc(db, "numeros/" + (lk || cle(p))), { journal: p.journal, numero: p.numero, piece: id, by }); return b.commit(); };
 const piece = (u, x) => ({ journal: "ACH", numero: "ACH-2026-0099", date: "2026-03-20", statut: "Brouillard", creePar: u, lignes: L, ...x });
 
 /* écritures */
-test("un Éditeur crée une pièce à son nom", () => assertSucceeds(setDoc(doc(as("nelly"), "pieces/n1"), piece("nelly"))));
-test("création au nom d'un autre refusée", () => assertFails(setDoc(doc(as("nelly"), "pieces/n1"), piece("daf"))));
-test("création directement validée refusée (hors DAF)", () => assertFails(setDoc(doc(as("nelly"), "pieces/n1"), piece("nelly", { statut: "Validée", validePar: "nelly" }))));
-test("création datée d'un mois clôturé refusée", () => assertFails(setDoc(doc(as("nelly"), "pieces/n1"), piece("nelly", { date: "2026-01-20" }))));
-test("création dans un mois rouvert acceptée", () => assertSucceeds(setDoc(doc(as("nelly"), "pieces/n1"), piece("nelly", { date: "2026-02-20" }))));
-test("le DAF peut créer les à-nouveaux validés", () => assertSucceeds(setDoc(doc(as("daf"), "pieces/n1"), piece("daf", { statut: "Validée", validePar: "daf" }))));
-test("un Lecteur ne peut pas écrire", () => assertFails(setDoc(doc(as("lect"), "pieces/n1"), piece("lect"))));
+test("un Éditeur crée une pièce à son nom", () => assertSucceeds(creer(as("nelly"), "n1", piece("nelly"), "nelly")));
+test("création au nom d'un autre refusée", () => assertFails(creer(as("nelly"), "n1", piece("daf"), "nelly")));
+test("création directement validée refusée (hors DAF)", () => assertFails(creer(as("nelly"), "n1", piece("nelly", { statut: "Validée", validePar: "nelly" }), "nelly")));
+test("création datée d'un mois clôturé refusée", () => assertFails(creer(as("nelly"), "n1", piece("nelly", { date: "2026-01-20" }), "nelly")));
+test("création dans un mois rouvert acceptée", () => assertSucceeds(creer(as("nelly"), "n1", piece("nelly", { date: "2026-02-20" }), "nelly")));
+test("le DAF peut créer les à-nouveaux validés", () => assertSucceeds(creer(as("daf"), "n1", piece("daf", { statut: "Validée", validePar: "daf" }), "daf")));
+test("un Lecteur ne peut pas écrire", () => assertFails(creer(as("lect"), "n1", piece("lect"), "lect")));
+test("création sans verrou de n° refusée", () => assertFails(setDoc(doc(as("nelly"), "pieces/n1"), piece("nelly"))));
+test("n° déjà pris dans le journal refusé", async () => {
+  await creer(as("nelly"), "n1", piece("nelly"), "nelly");
+  await assertFails(creer(as("cresus"), "n2", piece("cresus"), "cresus"));
+});
+test("même n° dans un autre journal accepté", async () => {
+  await creer(as("nelly"), "n1", piece("nelly"), "nelly");
+  await assertSucceeds(creer(as("nelly"), "n2", piece("nelly", { journal: "VTE" }), "nelly"));
+});
+test("verrou sous une autre clé refusé", () => assertFails(creer(as("nelly"), "n1", piece("nelly"), "nelly", "ACH~autre")));
+test("verrou au nom d'un autre refusé", () => assertFails(creer(as("nelly"), "n1", piece("nelly"), "cresus")));
+test("un verrou ne se modifie pas", async () => {
+  await creer(as("nelly"), "n1", piece("nelly"), "nelly");
+  await assertFails(setDoc(doc(as("nelly"), "numeros/ACH~ACH-2026-0099"), { journal: "ACH", numero: "ACH-2026-0099", piece: "n1", by: "nelly" }));
+});
+test("un verrou ne se supprime pas tant que sa pièce existe", async () => {
+  await creer(as("nelly"), "n1", piece("nelly"), "nelly");
+  await assertFails(deleteDoc(doc(as("nelly"), "numeros/ACH~ACH-2026-0099")));
+});
+test("supprimer la pièce libère son n°", async () => {
+  await creer(as("nelly"), "n1", piece("nelly"), "nelly");
+  const db = as("nelly"), b = writeBatch(db); b.delete(doc(db, "pieces/n1")); b.delete(doc(db, "numeros/ACH~ACH-2026-0099"));
+  await assertSucceeds(b.commit());
+});
+test("renuméroter sans verrou refusé", () => assertFails(updateDoc(doc(as("nelly"), "pieces/p1"), { numero: "ACH-2026-0077", modifiePar: "nelly" })));
+test("renuméroter avec verrou accepté", () => {
+  const db = as("nelly"), b = writeBatch(db);
+  b.update(doc(db, "pieces/p1"), { numero: "ACH-2026-0077", modifiePar: "nelly" });
+  b.set(doc(db, "numeros/ACH~ACH-2026-0077"), { journal: "ACH", numero: "ACH-2026-0077", piece: "p1", by: "nelly" });
+  return assertSucceeds(b.commit());
+});
+test("n° avec une barre oblique", () => assertSucceeds(creer(as("nelly"), "n1", piece("nelly", { numero: "ACH/2026/7" }), "nelly")));
 test("modification d'un brouillard, signée par son auteur", () => assertSucceeds(updateDoc(doc(as("nelly"), "pieces/p1"), { ref: "x", modifiePar: "nelly" })));
 test("modification signée au nom d'un autre refusée", () => assertFails(updateDoc(doc(as("nelly"), "pieces/p1"), { ref: "x", modifiePar: "cresus" })));
 test("changer l'auteur d'origine refusé", () => assertFails(updateDoc(doc(as("nelly"), "pieces/p1"), { creePar: "cresus", modifiePar: "nelly" })));

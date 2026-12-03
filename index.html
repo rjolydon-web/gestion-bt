@@ -503,7 +503,7 @@ async function savePiece(){readForm();const p=S.edit,{e,w,L}=checkPiece(p);
   if(w.length)doc.alertesValidees=w;
   const b=$("#savep");b.disabled=true;
   try{if(p.id)await S.db.collection("pieces").doc(p.id).update(doc);else{await S.db.collection("pieces").add(doc);}
-    {const ic=pieceInc(doc);toast(ic.length?`Pièce ${p.numero} enregistrée · à compléter plus tard : ${ic.join(", ")}`:`Pièce ${p.numero} enregistrée`);}S.edit=null;render();}
+    {const ic=pieceInc(doc),nn=doc.numero!==p.numero?` (le n° ${p.numero} venait d'être pris sur un autre poste)`:"";toast(ic.length?`Pièce ${doc.numero} enregistrée${nn} · à compléter plus tard : ${ic.join(", ")}`:`Pièce ${doc.numero} enregistrée${nn}`);}S.edit=null;render();}
   catch(x){b.disabled=false;$("#perr").innerHTML=`<div class="msg bad">Enregistrement refusé (${esc(x.code||"")}) : ${esc(x.message||"")}. Vérifiez votre accès en écriture auprès du DAF.</div>`;}
 }
 
@@ -1443,13 +1443,32 @@ function truncBanner(){if(!S.trunc||!S.trunc.size)return "";return `<div class="
 function wrapDb(db){
   const col=name=>{const c=db.collection(name);if(name==="audit")return c;
     const w={...trQ(c,name,0)};
-    w.add=async data=>{colGuard(name,"add",null,data);const d={...data,...stampNew()};const r=await c.add(d);logA("Création",name,r.id,null,d);return r;};
+    w.add=async data=>{colGuard(name,"add",null,data);const d={...data,...stampNew()};let r;if(name==="pieces"){r=c.doc();await numWrite(db,r,d,null,"set");data.numero=d.numero;}else r=await c.add(d);logA("Création",name,r.id,null,d);return r;};
     w.doc=id=>{const r=id==null?c.doc():c.doc(id);return {id:r.id,path:r.path,get:()=>r.get(),onSnapshot:(...a)=>r.onSnapshot(...a),
-      set:async data=>{colGuard(name,"set",r.id,data);const bef=memDoc(name,r.id),d={...data,...(bef?{creePar:bef.creePar||bef.by||"",creeLe:bef.creeLe||bef.createdAt||"",...stampUpd()}:stampNew())};await r.set(d);logA(bef?"Modification":"Création",name,r.id,bef,d);},
-      update:async up=>{colGuard(name,"update",r.id,up);const bef=memDoc(name,r.id),d={...up,...stampUpd()};await r.update(d);logA("Modification",name,r.id,bef,{...(bef||{}),...d});},
-      delete:async()=>{colGuard(name,"delete",r.id,null);const bef=memDoc(name,r.id);await r.delete();logA("Suppression",name,r.id,bef,null);}};};
+      set:async data=>{colGuard(name,"set",r.id,data);const bef=memDoc(name,r.id),d={...data,...(bef?{creePar:bef.creePar||bef.by||"",creeLe:bef.creeLe||bef.createdAt||"",...stampUpd()}:stampNew())};if(name==="pieces"){await numWrite(db,r,d,bef,"set");data.numero=d.numero;}else await r.set(d);logA(bef?"Modification":"Création",name,r.id,bef,d);},
+      update:async up=>{colGuard(name,"update",r.id,up);const bef=memDoc(name,r.id),d={...up,...stampUpd()};if(name==="pieces")await numWrite(db,r,d,bef,"update");else await r.update(d);logA("Modification",name,r.id,bef,{...(bef||{}),...d});},
+      delete:async()=>{colGuard(name,"delete",r.id,null);const bef=memDoc(name,r.id);if(name==="pieces")await numWrite(db,r,null,bef,"delete");else await r.delete();logA("Suppression",name,r.id,bef,null);}};};
     return w;};
   return {collection:col};}
+/* n° de pièce unique par journal, garanti par le serveur : la pièce et son verrou numeros/{journal~n°} s'écrivent ensemble.
+   Si deux postes prennent le même n° automatique au même instant, le second passe au n° suivant. */
+const numKey=(j,n)=>`${j||""}~${String(n==null?"":n).replace(/\//g,"_")}`;
+async function numWrite(db,r,d,bef,op){
+  const raw=()=>op==="delete"?r.delete():op==="update"?r.update(d):r.set(d);
+  if(!db.batch||!window.BT_TAB)return raw();
+  const enc=x=>window.BT_TAB.enc(x,false),L=k=>db.collection("numeros").doc(k);
+  const oldK=bef?numKey(bef.journal,bef.numero):null;
+  let oldLock=null;if(oldK){try{const g=await L(oldK).get();oldLock=g.exists&&g.data().piece===r.id;}catch(e){}}
+  if(op==="delete"){if(!oldLock)return raw();const b=db.batch();b.delete(r);b.delete(L(oldK));return b.commit();}
+  const aft={...(bef||{}),...d};if(oldK&&numKey(aft.journal,aft.numero)===oldK)return raw();
+  const auto=!bef&&new RegExp(`^${aft.journal}-\\d{4}-\\d{4}$`).test(aft.numero||"");
+  for(let k=0;k<30;k++){const nk=numKey(aft.journal,aft.numero),b=db.batch();
+    if(op==="update")b.update(r,enc(d));else b.set(r,enc(d));
+    b.set(L(nk),{journal:aft.journal,numero:aft.numero,piece:r.id,by:S.uid});if(oldLock)b.delete(L(oldK));
+    try{return await b.commit();}catch(e){let pris=false;try{const g=await L(nk).get();pris=g.exists&&g.data().piece!==r.id;}catch(x){}
+      if(!pris)throw e;if(!auto)throw {code:"doublon",message:`Le n° ${aft.numero} est déjà pris dans le journal ${aft.journal}.`};
+      const m=/^(.*-)(\d{4})$/.exec(aft.numero);aft.numero=d.numero=m[1]+String(+m[2]+1).padStart(4,"0");}}
+  throw {code:"doublon",message:"Impossible de trouver un n° de pièce libre."};}
 /* noms des personnes : on ne stocke que les identifiants */
 let nmT=0;const nmQ=new Set();
 function nm(id){if(!id)return "auteur non enregistré";if(id===S.uid&&S.myName)return S.myName;if(id in S.names)return S.names[id]||`Utilisateur ${String(id).slice(-4)}`;nmQ.add(id);clearTimeout(nmT);nmT=setTimeout(loadNames,40);return "…";}
