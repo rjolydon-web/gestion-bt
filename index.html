@@ -165,7 +165,7 @@ label.btn{display:inline-block}
 "use strict";
 /* ---------- état ---------- */
 const JOURNAUX=[
- {c:"AN",l:"À-nouveaux",cp:""},{c:"ACH",l:"Achats",cp:"4011"},{c:"VTE",l:"Ventes",cp:"4111"},
+ {c:"AN",l:"À-nouveaux",cp:""},{c:"ACH",l:"Achats",cp:"4011"},{c:"AOP",l:"Achats des opérations (coûts directs des ventes)",cp:"4011"},{c:"VTE",l:"Ventes",cp:"4111"},
  {c:"BQ1",l:"Banque BIIC",cp:"5211"},{c:"BQ2",l:"Banque 2",cp:"5212"},{c:"BQ3",l:"Banque 3 (devises)",cp:"5213"},
  {c:"CAI",l:"Caisse siège",cp:"5711"},{c:"CAB",l:"Caisse boutique aéroport",cp:"5721"},{c:"MM",l:"Mobile Money",cp:"552"},{c:"FDP",l:"FedaPay",cp:"554"},
  {c:"PAI",l:"Paie",cp:"422"},{c:"MIS",l:"Missions",cp:"421"},{c:"OD",l:"Opérations diverses",cp:""}];
@@ -481,6 +481,10 @@ function checkPiece(p){tiAuto(p.lignes);
   if(Math.abs(tD-tC)>0.5)e.push(`Pièce déséquilibrée : débit ${fm0(tD)}, crédit ${fm0(tC)}, écart ${fm0(tD-tC)}.`);
   if(p.id){const rv=S.rap.find(r=>r.valide&&(r.pointees||[]).some(k=>k.startsWith(p.id+"|")));if(rv)e.push(`Pièce pointée dans le rapprochement validé ${rv.compte} ${rv.mois} : rouvrez ce rapprochement avant de la modifier, ou passez une écriture de correction.`);}
   const w=[];dupChecks(p,L,e,w);
+  /* AOP = coûts directs des ventes (6057x) ; ACH = autres achats et frais généraux */
+  const ch6=L.filter(l=>/^6/.test(l.compte)&&num(l.debit)>0);
+  if(p.journal==="AOP"){const o=ch6.filter(l=>!/^6057/.test(l.compte)).map(l=>l.compte);if(o.length)w.push(`Le journal AOP reçoit les coûts directs des ventes (comptes 6057…, prestations touristiques). Compte(s) ${[...new Set(o)].join(", ")} : à passer plutôt au journal ACH ?`);}
+  if(p.journal==="ACH"){const o=ch6.filter(l=>/^6057/.test(l.compte)).map(l=>l.compte);if(o.length)w.push(`Compte(s) ${[...new Set(o)].join(", ")} : coût direct des ventes, à passer plutôt au journal AOP (Achats des opérations) ?`);}
   return {e,w,L,tD,tC};
 }
 /* le libellé de la 1re ligne se recopie sur les lignes suivantes tant qu'on ne les a pas modifiées */
@@ -497,7 +501,7 @@ function updTotals(){if(!S.edit||!$("#ptot"))return;readForm();libPropag();balAu
   S.edit.lignes.forEach((l,i)=>{const x=document.getElementById(`l${i}lib`);if(x&&x.dataset.c!==l.compte){x.dataset.c=l.compte;x.innerHTML=cptLibCell(l.compte,i);}});}
 async function savePiece(){readForm();const p=S.edit,{e,w,L}=checkPiece(p);
   if(e.length){$("#perr").innerHTML=`<div class="msg bad">${e.map(esc).join("<br>")}</div>`;return;}
-  if(w.length&&!p._wok){$("#perr").innerHTML=`<div class="msg warn"><b>Risque de double paiement :</b><br>${w.map(esc).join("<br>")}<br><br><button class="btn sm" id="savepok">J'ai vérifié, ce n'est pas un doublon : enregistrer</button></div>`;
+  if(w.length&&!p._wok){$("#perr").innerHTML=`<div class="msg warn"><b>${w.some(x=>!/journal A(CH|OP)/.test(x))?"Risque de double paiement":"Journal à vérifier"} :</b><br>${w.map(esc).join("<br>")}<br><br><button class="btn sm" id="savepok">J'ai vérifié : enregistrer</button></div>`;
     $("#savepok").addEventListener("click",()=>{S.edit._wok=true;savePiece();});return;}
   const doc={journal:p.journal,numero:p.numero,date:p.date,ref:p.ref,exercice:S.ex,
     lignes:L.map(l=>({compte:l.compte,tiers:l.tiers||"",libelle:l.libelle||"",debit:num(l.debit),credit:num(l.credit),codeBudget:l.codeBudget||"",engagement:l.engagement||"",section:l.section||"",operation:l.operation||""})),
@@ -1055,15 +1059,17 @@ const isFrn=c=>["401","402","404","408"].some(p=>String(c).startsWith(p));
 const cptIndiv=c=>/^4[01]/.test(String(c||""))&&String(c).length>=8;
 const tk=l=>l.tiers||(cptIndiv(l.compte)?l.compte:"");
 const TRJ=["BQ1","BQ2","BQ3","CAI","CAB","MM"];
+/* journaux d'achats : contrôles de facture fournisseur, doublons, facturier */
+const ACHJ=["ACH","AOP"];
 const near=(a,b,j)=>Math.abs(Date.parse(a)-Date.parse(b))<=j*864e5;
 function dette(t,excl){return allLines().filter(l=>tk(l)===t&&isFrn(l.compte)&&l.pid!==excl).reduce((s,l)=>s+(+l.credit||0)-(+l.debit||0),0);}
 function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().filter(q=>q.id!==p.id),r=nRef(p.ref);
   L.forEach((l,i)=>{if(/^4[01]/.test(l.compte)&&!tk(l))e.push(`Ligne ${i+1} : indiquer le tiers sur le compte ${l.compte} (contrôle des doubles paiements). Choisissez-le dans la colonne Tiers, ou créez-le avec le bouton « + ».`);});
   const fact=L.filter(l=>isFrn(l.compte)&&num(l.credit)>0&&tk(l));
-  if(p.journal==="ACH"&&fact.length){if(!r)e.push("Indiquer le n° de la facture fournisseur dans « Réf. justificatif ».");
+  if(ACHJ.includes(p.journal)&&fact.length){if(!r)e.push("Indiquer le n° de la facture fournisseur dans « Réf. justificatif ».");
     else for(const t of new Set(fact.map(tk))){const d=others.find(q=>nRef(q.ref)===r&&(q.lignes||[]).some(z=>tk(z)===t&&isFrn(z.compte)&&num(z.credit)>0));
       if(d)e.push(`La facture ${p.ref} du tiers ${t} est déjà enregistrée (pièce ${d.numero} du ${dfr(d.date)}) : enregistrement refusé.`);}
-    for(const l of fact){const a=num(l.credit);others.filter(q=>q.journal==="ACH"&&nRef(q.ref)!==r&&near(q.date,p.date,45)&&(q.lignes||[]).some(z=>tk(z)===tk(l)&&isFrn(z.compte)&&Math.abs(num(z.credit)-a)<0.5))
+    for(const l of fact){const a=num(l.credit);others.filter(q=>ACHJ.includes(q.journal)&&nRef(q.ref)!==r&&near(q.date,p.date,45)&&(q.lignes||[]).some(z=>tk(z)===tk(l)&&isFrn(z.compte)&&Math.abs(num(z.credit)-a)<0.5))
       .forEach(q=>w.push(`Le tiers ${tk(l)} a déjà une facture de ${fm0(a)} (réf. ${q.ref||"–"}, pièce ${q.numero} du ${dfr(q.date)}).`));}}
   const pay={};L.forEach(l=>{if(isFrn(l.compte)&&tk(l))pay[tk(l)]=(pay[tk(l)]||0)+num(l.debit)-num(l.credit);});
   for(const [t,v] of Object.entries(pay)){if(v<=0.5)continue;const d=dette(t,p.id);
@@ -1073,7 +1079,7 @@ function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().
   const direct=TRJ.includes(p.journal)&&L.some(l=>/^[26]/.test(l.compte)&&num(l.debit)>0);
   if(direct){const tot=L.filter(l=>/^[26]/.test(l.compte)).reduce((s,l)=>s+num(l.debit)-num(l.credit),0);
     if(!r)e.push("Paiement direct d'une dépense : indiquer le n° de la facture ou du reçu dans « Réf. justificatif ».");
-    else others.filter(q=>nRef(q.ref)===r&&(TRJ.includes(q.journal)||q.journal==="ACH")).forEach(q=>{const qt=(q.lignes||[]).filter(l=>/^[26]/.test(l.compte)||isFrn(l.compte)).reduce((s,l)=>s+(/^[26]/.test(l.compte)?(+l.debit||0)-(+l.credit||0):(+l.credit||0)),0);
+    else others.filter(q=>nRef(q.ref)===r&&(TRJ.includes(q.journal)||ACHJ.includes(q.journal))).forEach(q=>{const qt=(q.lignes||[]).filter(l=>/^[26]/.test(l.compte)||isFrn(l.compte)).reduce((s,l)=>s+(/^[26]/.test(l.compte)?(+l.debit||0)-(+l.credit||0):(+l.credit||0)),0);
       if(Math.abs(qt-tot)<0.5)e.push(`La pièce justificative ${p.ref} de ${fm0(tot)} a déjà été comptabilisée (${q.journal} ${q.numero} du ${dfr(q.date)}) : double paiement refusé.`);
       else w.push(`La référence ${p.ref} figure déjà sur la pièce ${q.journal} ${q.numero} du ${dfr(q.date)}.`);});
     if(r){/* même montant, même libellé, dates proches */}
@@ -1082,7 +1088,7 @@ function dupChecks(p,L,e,w){if(p.journal==="AN")return;const others=piecesAll().
       if(Math.abs(qt-tot)<0.5&&lib&&lib===ql)w.push(`Dépense identique (même libellé, ${fm0(tot)}) déjà payée par ${q.journal} ${q.numero} le ${dfr(q.date)}.`);});}}
 function ctrlRows(){const R=[];const T=new Set(allLines().filter(l=>tk(l)&&isFrn(l.compte)).map(tk));
   T.forEach(t=>{const d=dette(t,null);if(d<-0.5)R.push({k:"bad",t:`Le fournisseur ${t} a reçu ${fm0(-d)} de plus que ses factures enregistrées (paiement en double ou facture manquante).`});});
-  const seen={};allPieces().filter(p=>p.journal==="ACH").forEach(p=>(p.lignes||[]).forEach(l=>{if(tk(l)&&isFrn(l.compte)&&num(l.credit)>0&&nRef(p.ref)){const k=tk(l)+"|"+nRef(p.ref);(seen[k]=seen[k]||[]).push(p);}}));
+  const seen={};allPieces().filter(p=>ACHJ.includes(p.journal)).forEach(p=>(p.lignes||[]).forEach(l=>{if(tk(l)&&isFrn(l.compte)&&num(l.credit)>0&&nRef(p.ref)){const k=tk(l)+"|"+nRef(p.ref);(seen[k]=seen[k]||[]).push(p);}}));
   Object.entries(seen).forEach(([k,ps])=>{const u=[...new Set(ps.map(p=>p.id))];if(u.length>1)R.push({k:"bad",t:`Facture ${ps[0].ref} du tiers ${k.split("|")[0]} enregistrée ${u.length} fois (${ps.map(p=>p.numero).join(", ")}).`});});
   S.eng.forEach(e=>(e.liquidations||[]).forEach(q=>{const paid=(e.paiements||[]).filter(p=>nRef(p.facture)===nRef(q.facture)).reduce((s,p)=>s+num(p.montant),0);if(paid>num(q.montant)+0.5)R.push({k:"bad",t:`Engagement ${e.numero} : la facture ${q.facture} a été payée ${fm0(paid)} pour ${fm0(q.montant)} liquidés.`});}));
   allPieces().filter(p=>(p.alertesValidees||[]).length).forEach(p=>R.push({k:"warn",t:`Pièce ${p.journal} ${p.numero} enregistrée malgré une alerte : ${p.alertesValidees[0]}`}));
@@ -2004,7 +2010,7 @@ function letMap(){const M={};letDocs().forEach(x=>(x.lignes||[]).forEach(k=>M[k]
 function letNext(compte,tiers){const U=new Set(letDocs().filter(x=>x.compte===compte&&(x.tiers||"")===tiers).map(x=>x.code));let n=0;const code=k=>{let s="";k++;while(k>0){const r=(k-1)%26;s=String.fromCharCode(65+r)+s;k=Math.floor((k-1)/26);}return s;};while(U.has(code(n)))n++;return code(n);}
 /* clé de rapprochement : n° de facture (pièce d'achat ou de vente) ou facture réglée par l'ordonnance */
 function letKey(l){const o=l.ord&&ordAll().find(x=>x.numero===l.ord);if(o){const F=factsOf(o);if(F.length===1)return nRef(F[0]);}
-  if(["ACH","VTE"].includes(l.journal))return nRef(l.ref);const m=String(l.ref+" "+l.lib).match(/\b(?:FACT(?:URE)?|FA|F)[\s.:°n-]*([A-Z0-9-]{3,})/i);return m?nRef(m[1]):"";}
+  if(["ACH","AOP","VTE"].includes(l.journal))return nRef(l.ref);const m=String(l.ref+" "+l.lib).match(/\b(?:FACT(?:URE)?|FA|F)[\s.:°n-]*([A-Z0-9-]{3,})/i);return m?nRef(m[1]):"";}
 function letAuto(compte){const M=letMap(),L=letLines(S.ex).filter(l=>!M[l.k]&&(!compte||l.compte===compte)),G={},out=[];
   L.forEach(l=>{(G[l.compte+"|"+l.tiers]=G[l.compte+"|"+l.tiers]||[]).push(l);});
   for(const [g,A] of Object.entries(G)){const [cp,t]=g.split("|");let rest=A.slice();
@@ -2486,7 +2492,7 @@ function regDoc(o){const Y=S.ex,I=imList(),sg=signP(),k=o.k,cl=c=>esc(c)+`<div s
     const D=[T.a[0]+T.b[0]-T.c[0],T.a[1]+T.b[1]-T.c[1]];h=mxHead("BALANCE GÉNÉRALE DES COMPTES DES MATIÈRES",`Période du 01/01/${Y} au 31/12/${Y} · Exercice : ${Y} · valeurs d'acquisition en F CFA`)+mxT([[{l:"N° compte",rs:3},{l:"Désignation des matières",rs:3},{l:"Existant en début d'exercice (a)",cs:2,rs:2},{l:"Mouvements des matières au cours de la période",cs:4},{l:"Existant en fin d'exercice (d=a+b-c)",cs:2,rs:2},{l:"Position des matières en fin d'exercice",cs:8}],[{l:"Entrées (b)",cs:2},{l:"Sorties définitives (c)",cs:2},{l:"En magasin",cs:2},{l:"En service",cs:2},{l:"En sortie provisoire",cs:2},{l:"Total = (d)",cs:2}],["Qté","Valeur","Qté","Valeur","Qté","Valeur","Qté","Valeur","Qté","Valeur","Qté","Valeur","Qté","Valeur","Qté","Valeur"]],rows.concat(rows.length?[[{h:"<b>Total</b>",cs:2},{n:T.a[0],b:1},{n:T.a[1],b:1},{n:T.b[0],b:1},{n:T.b[1],b:1},{n:T.c[0],b:1},{n:T.c[1],b:1},{n:D[0],b:1},{n:D[1],b:1},{n:T.mag[0],b:1},{n:T.mag[1],b:1},{n:T.ser[0],b:1},{n:T.ser[1],b:1},{n:T.pro[0],b:1},{n:T.pro[1],b:1},{n:T.mag[0]+T.ser[0]+T.pro[0],b:1},{n:T.mag[1]+T.ser[1]+T.pro[1],b:1}]]:[]),"",18)+`<p style="font-size:8pt;margin:6px 0">La position en fin d'exercice reprend la situation des biens à la date d'édition.</p>`+mxSig([imCpt(),imOrd()]);}
   else if(k==="vehic"){const V=I.filter(x=>x.categorie==="VEH"&&imActif(x)),sec=(t,X)=>`<div style="font-weight:bold;font-size:10pt;margin:10px 0 4px">${t}</div>`+mxT([[{l:"N° d'ordre",rs:2},{l:"Désignation",rs:2},{l:"N° d'immatriculation",rs:2},{l:"Plaque minéralogique",cs:2},{l:"Spécifications techniques",cs:3},{l:"État de la matière",rs:2},{l:"Année",cs:2},{l:"Source de financement",rs:2},{l:"Utilisateur",rs:2}],["Couleur","Numéro","Marque","N° moteur","N° châssis","Acquisition","Mise en service"]],X.map((x,i)=>[String(i+1),x.designation+(x.modele?" "+x.modele:""),{h:`<span style="font-family:monospace">${esc(x.numero)}</span>`},x.couleur||"",x.plaque||"",x.marque||"",x.moteur||"",x.chassis||x.serie||"",x.etat||"",(x.dateAcq||"").slice(0,4),(x.dateMES||x.dateAcq||"").slice(0,4),x.financement||"Budget National",imDet(x)]),"Néant",13);
     h=mxHead("LISTE DES VÉHICULES",`Exercice : ${Y} · Date : ${dfr(today())}`)+sec("PROPRIÉTÉ(S) DE BENIN TOURS S.A.",V.filter(x=>(x.mode||"Propriété")!=="Leasing"))+sec("MODE LEASING",V.filter(x=>x.mode==="Leasing"))+mxSig([imOrd(),imCpt(),["Le Chef parc",""]]);}
-  else if(k==="facturier"){const re=/^(2[1-4]|60[24-8]|33)/,F=allPieces().filter(p=>p.journal==="ACH"&&(p.lignes||[]).some(l=>re.test(l.compte)&&+l.debit>0)).sort((a,b)=>(a.date+a.numero).localeCompare(b.date+b.numero));let t=0;
+  else if(k==="facturier"){const re=/^(2[1-4]|60[24-8]|33)/,F=allPieces().filter(p=>ACHJ.includes(p.journal)&&(p.lignes||[]).some(l=>re.test(l.compte)&&+l.debit>0)).sort((a,b)=>(a.date+a.numero).localeCompare(b.date+b.numero));let t=0;
     const tn=c=>{const x=S.tiers.find(z=>z.code===c);return x?x.nom:c;};
     h=mxHead("FACTURIER",`Exercice : ${Y}`)+mxT([["N° d'ordre","Référence de la facture","Date de réception","Nom du fournisseur","Objet de la facture","Valeur globale","Source(s) de financement","Observation(s)"]],F.map((p,i)=>{const L=p.lignes||[],fo=L.find(l=>/^40/.test(l.compte)&&+l.credit>0),v=fo?+fo.credit:L.reduce((a,l)=>a+(+l.debit||0),0);t+=v;const inv=(S.immo||[]).filter(x=>String(x.pieceLigne||"").startsWith(p.id+"|")),stk=(S.mst||[]).filter(m=>m.facture&&m.facture===p.ref);return [String(i+1),p.ref||"",dfr(p.date),fo?tn(fo.tiers):"",(L.find(l=>re.test(l.compte))||{}).libelle||"",{n:v},(inv[0]&&inv[0].financement)||"Budget National",`${p.journal} ${p.numero} · comptes ${[...new Set(L.filter(l=>re.test(l.compte)).map(l=>l.compte))].join(", ")}${inv.length?` · ${inv.length} bien(s) inventorié(s)`:""}${stk.length?` · ${stk.map(m=>m.numero).join(", ")}`:""}`];}).concat(F.length?[[{h:"<b>Total</b>",cs:5},{n:t,b:1},"",""]]:[]),"Aucune facture d'achat de matières comptabilisée.",8)+`<p style="font-size:8pt;margin:6px 0">Factures du journal des achats portant sur des immobilisations (21 à 24), des achats de matières et fournitures (602, 604 à 608) ou des stocks (33). Arrêter le facturier en fin d'exercice.</p>`+mxSig([imCpt(),imOrd()]);}
   else if(k==="somT"||k==="somB"){const T=k==="somT",X=I.filter(x=>x.categorie===(T?"TER":"BAT")),af=x=>x.affectation?[dfr(x.affectation.date),imDet(x),x.affectation.fiche||""]:["","",""],so=x=>x.sortie?[dfr(x.sortie.date),x.sortie.type,x.sortie.motif||""]:["","",""];
@@ -3075,7 +3081,7 @@ function vBP(){if(S.bpEdit)return head(S.bpEdit.id?`Bordereau ${esc(S.bpEdit.num
 function bpForm(){const b=S.bpEdit,T=bpTot(b),cols=b.cols||[];
   const ph=["N° facture","Date facture","N° pièce interne","Nature de l'opération","Montant HT","TVA","TTC","Assujetti TVA"].concat(b.r40?["Retenue TVA 40%"]:[],b.r100?["Retenue TVA 100%"]:[],cols.map(c=>c.lib),["Net à payer","Montant payé","Reste à payer",""]);
   return `<div class="panel stack" id="bpform" data-keep style="border-color:var(--accent)">
-  <datalist id="dl-pc">${(S.pieces.ACH||[]).map(p=>`<option value="${esc(p.numero)}">${esc(p.ref||"")}</option>`).join("")}</datalist>
+  <datalist id="dl-pc">${ACHJ.flatMap(j=>S.pieces[j]||[]).map(p=>`<option value="${esc(p.numero)}">${esc(p.ref||"")}</option>`).join("")}</datalist>
   <div class="row"><label class="f" for="bp_numero">N°<input id="bp_numero" value="${esc(b.numero)}"></label><label class="f" for="bp_date">Date<input type="date" id="bp_date" value="${esc(b.date)}"></label>
    <label class="f" for="bp_tiers">Code tiers<input id="bp_tiers" list="dl-tiers" value="${esc(b.tiers)}"></label><label class="f" for="bp_benefNom" style="flex:2 1 240px">Prestataire / fournisseur<input id="bp_benefNom" value="${esc(b.benefNom)}"></label>
    <label class="f" for="bp_modele" style="flex:2 1 240px">Présentation<select id="bp_modele">${BP_MOD.map(m=>`<option value="${m.k}" ${m.k===b.modele?"selected":""}>${esc(m.lib)}</option>`).join("")}<option value="PERSO" ${b.modele==="PERSO"?"selected":""}>Personnalisée pour ce tiers</option></select></label>
