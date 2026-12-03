@@ -46,7 +46,7 @@ async function session(who) {
   await ctx.route(/gstatic\.com\/firebasejs\/.*\/(firebase-[a-z-]+\.js)/, (rt, rq) => rt.fulfill({ path: join(FB, rq.url().split("/").pop()), contentType: "text/javascript" }));
   await ctx.route(/fonts\.googleapis\.com/, rt => rt.fulfill({ body: "" }));
   const pg = await ctx.newPage();
-  pg.on("pageerror", e => console.error(`[${who}] erreur JS : ${e.message}`));
+  pg.on("pageerror", e => console.error(`[${who}] erreur JS : ${e.message} ${process.env.STACK ? e.stack : ""}`));
   if (process.env.CONSOLE) pg.on("console", m => console.log(`[${who}] ${m.type()} ${m.text()}`));
   await pg.goto("http://127.0.0.1:8765/#saisie");
   await pg.fill("#bt-em", `${who}@bt.bj`); await pg.fill("#bt-pw", MDP[who] || "motdepasse1"); await pg.click("#bt-go");
@@ -86,8 +86,10 @@ try {
   /* 2. Crésus (agent comptable) valide */
   pg = await session("cresus");
   await pg.click('button[data-jr="OD"]');
-  await pg.click("#jr_valall"); await pg.click("#jr_valall");
-  const t2 = await toastTxt(pg); ok(/1 pièce\(s\) validée/.test(t2), `Crésus valide (${t2})`);
+  await pg.waitForFunction(() => /OD-2026-0001/.test(document.querySelector("#main").textContent), null, { timeout: 15000 });
+  /* le bouton demande une confirmation ; un rafraîchissement de l'écran entre les deux clics la remet à zéro */
+  for (let k = 0; k < 6 && await pg.$("#jr_valall"); k++) { await pg.click("#jr_valall").catch(() => {}); await pg.waitForTimeout(700); }
+  const t2 = await toastTxt(pg).catch(async () => { await pg.screenshot({ path: "/tmp/claude-0/val.png" }); return "pas de message"; }); ok(/1 pièce\(s\) validée/.test(t2), `Crésus valide (${t2})`);
   const v = await admin(async db => (await getDoc(doc(db, "pieces/" + P[0].id))).data());
   ok(v.statut === "Validée" && v.validePar === U.cresus, "pièce validée par Crésus");
   await pg.context().close();
@@ -156,6 +158,12 @@ try {
   await pg.waitForTimeout(500);
   const niv2 = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => t.cells[0].textContent.trim()));
   ok(niv2.includes("41") && !niv2.includes("4111ARTS"), "niveau « comptes principaux » : 41 sans le détail");
+  await pg.selectOption("#bmode", "T");
+  await pg.waitForFunction(() => /Balance auxiliaire des tiers/.test(document.querySelector("#main").textContent), null, { timeout: 5000 });
+  const ta = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  ok(ta.some(t => /^4111ARTS \| ARTS ET VIE \|.*\| 1 000 \| –$/.test(t)) && ta.some(t => /^4114ABDT \| ABDT \|.*\| 300 \| –$/.test(t)) && ta.some(t => /^411 \| Total 411 · Clients \|.*\| 1 800 \| –$/.test(t)) && !ta.some(t => /70611000|5711/.test(t)), "balance auxiliaire : un solde par tiers, total par compte collectif");
+  if (process.env.SHOT2) await pg.screenshot({ path: process.env.SHOT2, fullPage: true });
+  await pg.selectOption("#bmode", "");
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
