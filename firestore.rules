@@ -165,6 +165,13 @@ service cloud.firestore {
       allow delete: if niv(3) && (!existsAfter(/databases/$(database)/documents/pieces/$(anc().piece))
         || cleNum(getAfter(/databases/$(database)/documents/pieces/$(anc().piece)).data) != k);
     }
+    /* modèles d'écritures : pièces types réutilisables (abonnements, loyers, paie…) */
+    match /modeles/{id} {
+      allow read: if niv(1);
+      allow create: if niv(3) && auteurCreation();
+      allow update: if niv(3) && auteurModif();
+      allow delete: if niv(3);
+    }
     match /engagements/{id} {
       allow read: if niv(1);
       allow write: if niv(3);
