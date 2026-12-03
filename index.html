@@ -526,29 +526,56 @@ function vGL(){
 }
 
 /* ---------- Balance ---------- */
-function balRows(){const from=S.bf||`${S.ex}-01-01`,to=S.bt||`${S.ex}-12-31`;const all=soldes(),ant=soldes(null,dayBefore(from)),per=soldes(from,to);
-  const codes=new Set([...allPlan().map(p=>p.c),...Object.keys(all)]);
-  return [...codes].sort().map(c=>{const a=ant[c]?ant[c].d-ant[c].c:0,d=per[c]?per[c].d:0,k=per[c]?per[c].c:0,s=a+d-k;return {c,l:cptLib(c)||"Compte absent du plan",a,d,k,sd:Math.max(s,0),sc:Math.max(-s,0),mv:a||d||k};});}
 function dayBefore(d){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()-1);return x.toISOString().slice(0,10);}
-function vBalance(){const from=S.bf||`${S.ex}-01-01`,to=S.bt||`${S.ex}-12-31`;let R=balRows();if(!S.ball)R=R.filter(r=>r.mv);
-  const T=R.reduce((t,r)=>(t.a+=r.a,t.d+=r.d,t.k+=r.k,t.sd+=r.sd,t.sc+=r.sc,t),{a:0,d:0,k:0,sd:0,sc:0});
-  const ok=Math.abs(T.d-T.k)<1&&Math.abs(T.sd-T.sc)<1;
-  const m=soldes(from,to),cl=[["1","Ressources durables"],["2","Actif immobilisé"],["3","Stocks"],["4","Tiers"],["5","Trésorerie"],["6","Charges"],["7","Produits"],["8","HAO et impôt"]];
-  return head("Balance générale","Soldes de tous les comptes sur la période choisie.",`<button class="btn" id="xbal">Exporter (CSV)</button>`)+
+/* ---------- Balance générale : six colonnes, totaux par compte de regroupement et par classe (SYSCOHADA) ---------- */
+let PLAN_G={};fetch("data/regroupements.json").then(r=>r.json()).then(j=>{PLAN_G=j||{};render();}).catch(()=>{});
+const grpLib=c=>cptLib(c)||PLAN_G[c]||(String(c).length===1?`Classe ${c}`:"");
+const BAL_NIV=[["99","Détail des comptes"],["3","Comptes à 3 chiffres"],["2","Comptes principaux (2 chiffres)"],["1","Classes"]];
+const balSplit=v=>v>0?[v,0]:[0,-v];
+function balData(){const from=S.bf||`${S.ex}-01-01`,to=S.bt||`${S.ex}-12-31`,vo=S.bval==="V",M={};
+  for(const p of allPieces()){if(vo&&p.statut!=="Validée")continue;const d=String(p.date||"");if(d>to)continue;const av=d<from;
+    for(const l of p.lignes||[]){const o=M[l.compte]||(M[l.compte]={a:0,d:0,k:0});const dv=+l.debit||0,cv=+l.credit||0;if(av)o.a+=dv-cv;else{o.d+=dv;o.k+=cv;}}}
+  const codes=new Set(Object.keys(M).filter(c=>{const o=M[c];return Math.abs(o.a)>0.004||o.d||o.k;}));if(S.ball)allPlan().forEach(p=>codes.add(p.c));
+  const L=[...codes].sort().map(c=>{const o=M[c]||{a:0,d:0,k:0},[oD,oC]=balSplit(o.a),[sD,sC]=balSplit(o.a+o.d-o.k);return {c,l:cptLib(c)||"Compte absent du plan",oD,oC,mD:o.d,mC:o.k,sD,sC};});
+  return {from,to,L};}
+/* arbre : classe, compte à 2 chiffres, compte à 3 chiffres, puis comptes du plan qui ont des sous-comptes */
+function balTree(L){const inPlan=new Set(allPlan().map(p=>p.c)),G=new Set();
+  L.forEach(r=>{const c=String(r.c);for(let k=1;k<c.length;k++){const p=c.slice(0,k);if(k<=3||inPlan.has(p))G.add(p);}});
+  const N={};[...G].forEach(g=>N[g]={c:g,g:true,ch:[],n:0,t:{oD:0,oC:0,mD:0,mC:0,sD:0,sC:0}});
+  const up=c=>{for(let k=c.length-1;k>=1;k--)if(G.has(c.slice(0,k)))return N[c.slice(0,k)];return null;};
+  const top=[];
+  L.forEach(r=>{const host=G.has(r.c)?N[r.c]:up(r.c);(host?host.ch:top).push({...r,g:false});for(let h=host;h;h=up(h.c)){h.n++;for(const k in h.t)h.t[k]+=r[k];}});
+  Object.values(N).forEach(n=>{const pa=up(n.c);(pa?pa.ch:top).push(n);});
+  const srt=a=>{a.sort((x,y)=>x.c===y.c?(x.g?1:-1):String(x.c).localeCompare(String(y.c)));a.forEach(x=>{if(x.g)srt(x.ch);});};srt(top);return top;}
+function balLignes(){const {from,to,L}=balData(),lv=+(S.bniv||99),out=[];
+  const walk=n=>{if(!n.g){if(lv===99||String(n.c).length<=lv)out.push({k:"d",c:n.c,l:n.l,v:n});return;}
+    const len=n.c.length;if(lv!==99&&len===lv){out.push({k:"d",c:n.c,l:grpLib(n.c),v:n.t,grp:true});return;}
+    if(lv!==99&&len>lv){return;}
+    n.ch.forEach(walk);if(len===1||n.n>1||lv!==99)out.push({k:"t",c:n.c,l:grpLib(n.c),v:n.t,len});};
+  balTree(L).forEach(walk);
+  const T={oD:0,oC:0,mD:0,mC:0,sD:0,sC:0};L.forEach(r=>{for(const k in T)T[k]+=r[k];});
+  return {from,to,out,T,L};}
+const BAL_COLS=["oD","oC","mD","mC","sD","sC"];
+function vBalance(){const {from,to,out,T}=balLignes(),eq=(a,b)=>Math.abs(a-b)<1,ok=eq(T.oD,T.oC)&&eq(T.mD,T.mC)&&eq(T.sD,T.sC),vo=S.bval==="V",lv=S.bniv||"99";
+  const nb=v=>BAL_COLS.map(k=>`<td class="n">${fm(v[k])}</td>`).join("");
+  const row=r=>r.k==="t"?`<tr class="tot" style="${r.len===1?"font-weight:700;background:var(--soft,#eef4f1)":"font-size:12px"}"><td class="code">${esc(r.c)}</td><td style="padding-left:${(r.len===1?0:Math.min(r.len,4))*6}px">Total ${r.len===1?"classe ":""}${esc(r.c)}${r.l?" · "+esc(r.l):""}</td>${nb(r.v)}</tr>`
+    :`<tr class="${r.grp?"":"click"}" ${r.grp?"":`data-gl="${esc(r.c)}"`}><td class="code">${esc(r.c)}</td><td>${esc(r.l||"")}</td>${nb(r.v)}</tr>`;
+  return head("Balance générale",`Balance à six colonnes, du ${dfr(from)} au ${dfr(to)}, avec les totaux par compte de regroupement et par classe (SYSCOHADA révisé).`,`<button class="btn" id="bal_print">Imprimer</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
   `<div class="panel row" style="margin-bottom:16px"><label class="f" for="bf">Du<input type="date" id="bf" value="${from}"></label><label class="f" for="bt">Au<input type="date" id="bt" value="${to}"></label>
+   <label class="f" for="bniv">Niveau<select id="bniv">${BAL_NIV.map(([v,l])=>`<option value="${v}" ${v===lv?"selected":""}>${l}</option>`).join("")}</select></label>
+   <label class="f" for="bval">Écritures<select id="bval"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label>
    <label class="row" for="ball" style="flex:1 1 220px;align-items:center;gap:6px"><input type="checkbox" id="ball" style="width:auto" ${S.ball?"checked":""}> Afficher aussi les comptes sans mouvement</label>
    <span class="pill ${ok?"p-ok":"p-bad"}">${ok?"Balance équilibrée":"Balance déséquilibrée"}</span></div>
-  <div class="grid g4" style="margin-bottom:16px">${cl.map(([k,l])=>`<div class="panel kpi"><div class="lab">Classe ${k} · ${l}</div><div class="val" style="font-size:17px">${fm0(netPrefix(m,[k]))}</div></div>`).join("")}</div>
-  <div class="tw"><table><thead><tr><th>Compte</th><th>Intitulé</th><th class="n">Solde avant période</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde débiteur</th><th class="n">Solde créditeur</th></tr></thead><tbody>
-  ${(()=>{/* regroupement : sous-comptes créés (8 caractères) totalisés sur leur compte de rattachement */
-    const G={};R.forEach(r=>{if(String(r.c).length>=8){const pa=cptParent(r.c);if(pa)G[pa.c]=pa.l;}});
-    const row=r=>`<tr class="click" data-gl="${r.c}"><td class="code">${r.c}</td><td>${esc(r.l)}</td><td class="n">${fm(r.a)}</td><td class="n">${fm(r.d)}</td><td class="n">${fm(r.k)}</td><td class="n">${fm(r.sd)}</td><td class="n">${fm(r.sc)}</td></tr>`;
-    const sub=(c,l)=>{const X=R.filter(r=>String(r.c).startsWith(c)),t=X.reduce((t,r)=>(t.a+=r.a,t.d+=r.d,t.k+=r.k,t),{a:0,d:0,k:0}),so=t.a+t.d-t.k;
-      return `<tr class="tot" style="font-size:12px"><td class="code">${c}</td><td>Total ${esc(l)} (avec ses sous-comptes)</td><td class="n">${fm(t.a)}</td><td class="n">${fm(t.d)}</td><td class="n">${fm(t.k)}</td><td class="n">${fm(so>0?so:0)}</td><td class="n">${fm(so<0?-so:0)}</td></tr>`;};
-    let h="";R.forEach((r,i)=>{h+=row(r);Object.keys(G).forEach(c=>{if(String(r.c).startsWith(c)&&!(R[i+1]&&String(R[i+1].c).startsWith(c)))h+=sub(c,G[c]);});});return h;})()}
-  <tr class="tot"><td></td><td>Totaux</td><td class="n">${fm(T.a)}</td><td class="n">${fm(T.d)}</td><td class="n">${fm(T.k)}</td><td class="n">${fm(T.sd)}</td><td class="n">${fm(T.sc)}</td></tr></tbody></table></div>
-  ${R.length?"":`<div class="empty">Aucun compte mouvementé sur la période.</div>`}`;
-}
+  <div id="etatdoc"><div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · Balance générale du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
+  <div class="tw"><table><thead><tr><th rowspan="2">Compte</th><th rowspan="2">Intitulé</th><th colspan="2" style="text-align:center">Soldes au ${dfr(dayBefore(from))}</th><th colspan="2" style="text-align:center">Mouvements de la période</th><th colspan="2" style="text-align:center">Soldes au ${dfr(to)}</th></tr>
+   <tr><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>
+  ${out.map(row).join("")}
+  <tr class="tot" style="font-weight:700"><td></td><td>TOTAL GÉNÉRAL</td>${nb(T)}</tr></tbody></table></div></div>
+  ${out.length?"":`<div class="empty">Aucun compte mouvementé sur la période.</div>`}`;}
+function xBal(){const {from,to,out,T}=balLignes(),r=[["type","compte","intitule","solde_ouverture_debit","solde_ouverture_credit","mouvement_debit","mouvement_credit","solde_cloture_debit","solde_cloture_credit"]];
+  const L=(t,c,l,v)=>r.push([t,c,l,...BAL_COLS.map(k=>nfx(v[k]))]);
+  out.forEach(x=>L(x.k==="t"?(x.len===1?"total classe":"total"):x.grp?"regroupement":"compte",x.c,x.k==="t"?`Total ${x.c} ${x.l||""}`.trim():x.l,x.v));L("total général","","TOTAL GÉNÉRAL",T);
+  dl(`BT_balance_${from}_${to}${S.bval==="V"?"_validees":""}.csv`,r);}
 
 /* ---------- Tiers ---------- */
 const TI_TYPES=[["Fournisseur","F","4011"],["Prestataire","P","4011"],["Client","C","4111"],["Personnel","E","421"],["État / organisme","O","447"],["Administrateur","A","462"],["Autre","X","471"]];
@@ -796,7 +823,6 @@ const nfx=v=>String(Math.round(+v||0));
 function xEcr(){const r=[["date","journal_id","ref","line_ids/account_id","line_ids/partner_id","line_ids/name","line_ids/debit","line_ids/credit","line_ids/analytic_distribution","ligne_PTA","operation","engagement","ordonnance","saisi_par","saisi_le","modifie_par","modifie_le"]];
   allLines().sort((a,b)=>(a.date+a.journal+a.numero).localeCompare(b.date+b.journal+b.numero)).forEach(l=>{const t=S.tiers.find(x=>x.code===l.tiers);r.push([l.date,l.journal,l.numero,l.compte,t?t.nom:l.tiers,l.libelle||l.ref,nfx(l.debit),nfx(l.credit),l.section?JSON.stringify(Object.fromEntries(dist(l.section).map(d=>[d.s,d.p]))):"",l.codeBudget,l.operation,l.engagement,l.ordonnance||"",nm(l.creePar||l.by),l.creeLe||l.createdAt||"",nm(l.modifiePar),l.modifieLe||l.updatedAt||""]);});
   dl(`BT_ecritures_${S.ex}.csv`,r);}
-function xBal(){const r=[["compte","intitule","solde_avant","debit","credit","solde_debiteur","solde_crediteur"]];balRows().filter(x=>x.mv).forEach(x=>r.push([x.c,x.l,nfx(x.a),nfx(x.d),nfx(x.k),nfx(x.sd),nfx(x.sc)]));dl(`BT_balance_${S.ex}.csv`,r);}
 function xBud(){const r=[["exercice","code","libelle","objectif","structure","compte_propose","budget_vote","modifications","budget_actuel","engage","disponible","liquide","paye","comptabilise"]];budgetRows().forEach(x=>r.push([x.ex,x.code,x.lib,x.og,x.st,x.cpt,nfx(x.bud),nfx(x.mod),nfx(x.act),nfx(x.e),nfx(x.dispo),nfx(x.q),nfx(x.p),nfx(x.c)]));dl(`BT_suivi_budgetaire_${S.ex}.csv`,r);}
 
 /* ---------- Plan comptable ---------- */
@@ -3879,6 +3905,7 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   ["glc","glf","glt"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));
   ["bf","bt"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));
   on("#ball","change",e=>{S.ball=e.target.checked;force();});
+  ["bniv","bval"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));on("#bal_print","click",()=>printNow("landscape"));
   on("#xgl","click",()=>{const r=[["date","journal","piece","ref","libelle","tiers","debit","credit"]];allLines().filter(l=>l.compte===S.glc).forEach(l=>r.push([l.date,l.journal,l.numero,l.ref,l.libelle,l.tiers,nfx(l.debit),nfx(l.credit)]));dl(`BT_grand_livre_${S.glc}_${S.ex}.csv`,r);});
   on("#xbal","click",xBal);on("#xbal2","click",xBal);on("#xbud","click",xBud);on("#xbud2","click",xBud);on("#xecr","click",xEcr);
   on("#xeng","click",()=>{const r=[["numero","date","exercice","ligne","beneficiaire","objet","reference","passation","engage","liquide","paye","statut"]];S.eng.forEach(e=>{const i=engInfo(e);r.push([e.numero,e.date,e.exercice,e.code,e.beneficiaire,e.objet,e.ref,e.passation,nfx(e.montant),nfx(i.q),nfx(i.p),i.st]);});dl(`BT_engagements_${S.ex}.csv`,r);});

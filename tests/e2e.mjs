@@ -115,5 +115,30 @@ try {
   ok(/incompatibles/.test(await toastTxt(pg)), "enregistrement du cumul refusé");
   const R = await admin(async db => (await getDoc(doc(db, "parametres/roles"))).data());
   ok(!R.membres[U.nelly].roles.includes("ac"), "rôles inchangés en base");
+
+  /* 6. balance hiérarchique à six colonnes */
+  await admin(async db => {
+    for (const [c, l] of [["4111ARTS", "ARTS ET VIE"], ["4111SIMA", "FONDATION SIMA"], ["4114ABDT", "ABDT"], ["70611000", "Circuits"]]) await setDoc(doc(db, "comptes/" + c), { c, l, t: "" });
+    const P = (n, d, L) => setDoc(doc(db, "pieces/v" + n), { journal: "VTE", numero: `VTE-2026-000${n}`, date: d, exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: L });
+    await P(1, "2026-03-05", [{ compte: "4111ARTS", debit: 1000, credit: 0 }, { compte: "70611000", debit: 0, credit: 1000 }]);
+    await P(2, "2026-03-06", [{ compte: "4111SIMA", debit: 500, credit: 0 }, { compte: "70611000", debit: 0, credit: 500 }]);
+    await P(3, "2026-03-07", [{ compte: "4114ABDT", debit: 300, credit: 0 }, { compte: "70611000", debit: 0, credit: 300 }]);
+  });
+  await pg.goto("http://127.0.0.1:8765/#balance");
+  await pg.waitForFunction(() => /4114ABDT/.test(document.querySelector("#main").textContent), null, { timeout: 15000 });
+  const tx = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  const has = re => tx.some(t => re.test(t));
+  ok(has(/^4111 \| Total 4111 · Clients \|.*\| 1 500 \| – \| 1 500 \| –$/), "total 4111 (ARTS + SIMA) = 1 500");
+  ok(has(/^411 \| Total 411 · Clients \|.*\| 1 800 \| – \| 1 800 \| –$/), "total 411 Clients = 1 800");
+  ok(has(/^41 \| Total 41 · Clients et comptes rattachés/), "total 41 Clients et comptes rattachés");
+  ok(has(/^4 \| Total classe 4 · Comptes de tiers/), "total classe 4");
+  ok(has(/^7 \| Total classe 7.*1 800$/), "total classe 7 = 1 800");
+  ok(has(/TOTAL GÉNÉRAL/), "total général");
+  ok((await pg.$$("#main thead th")).length === 11, "six colonnes de montants");
+  await pg.selectOption("#bniv", "2");
+  await pg.waitForTimeout(500);
+  const niv2 = await pg.evaluate(() => [...document.querySelectorAll("#main tbody tr")].map(t => t.cells[0].textContent.trim()));
+  ok(niv2.includes("41") && !niv2.includes("4111ARTS"), "niveau « comptes principaux » : 41 sans le détail");
+  if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
