@@ -152,3 +152,9 @@ test("transfert de propriété vers un Éditeur", () => assertSucceeds(updateDoc
 test("transfert vers un Lecteur refusé", () => assertFails(updateDoc(doc(as("daf"), "acces/config"), { proprietaire: "lect", membres: { daf: "admin", nelly: "admin", cresus: "admin" } })));
 test("transfert par un Éditeur refusé", () => assertFails(updateDoc(doc(as("nelly"), "acces/config"), { proprietaire: "nelly", membres: { daf: "admin", cresus: "admin" } })));
 test("profil : l'utilisateur enregistre le choix de son mot de passe", () => assertSucceeds(setDoc(doc(as("nelly", "nelly@bt.bj"), "profils/nelly"), { mdpPerso: "2026-12-03" }, { merge: true })));
+
+/* modèles d'écritures */
+const modele = u => ({ nom: "Loyer", journal: "ACH", lignes: [], creePar: u });
+test("un Éditeur enregistre un modèle à son nom", () => assertSucceeds(setDoc(doc(as("nelly"), "modeles/m1"), modele("nelly"))));
+test("modèle au nom d'un autre refusé", () => assertFails(setDoc(doc(as("nelly"), "modeles/m1"), modele("cresus"))));
+test("un Lecteur ne crée pas de modèle", () => assertFails(setDoc(doc(as("lect"), "modeles/m1"), modele("lect"))));

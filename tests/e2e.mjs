@@ -194,6 +194,36 @@ try {
     && xml.includes("<line><l>NO_PASSIF_CJ</l><k><id>montant_1</id><o>1800</o></k>")
     && xml.includes("<line><l>NO_TFT_ZH</l><k><id>montant_1</id><o>0</o></k>")
     && xml.includes("<line><l>NO_FR1_ZE2</l><k><id>texte_1</id><o>RB/COT/07 B 1234</o></k></line>"), "fichier XML e-services : identification, bilan, compte de résultat, TFT, fiche R1");
+  ok(xml.includes("<line><l>NO_NOTE7_1</l><k><id>montant_1</id><o>1800</o></k>") && xml.includes("<line><l>NO_NOTE21A_25</l><k><id>montant_1</id><o>1800</o></k></line>")
+    && xml.includes("<tab><idEdiType>NO_FR2B</idEdiType><data><line><k><id>texte_1</id>"), "fichier XML : notes 7 et 21 calculées, activités de la fiche R2");
+  /* 10. déclaration de TVA */
+  await admin(async db => {
+    await setDoc(doc(db, "pieces/t1"), { journal: "VTE", numero: "VTE-2026-0010", date: "2026-05-10", exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: [{ compte: "4111ARTS", debit: 1180, credit: 0 }, { compte: "70611000", debit: 0, credit: 1000 }, { compte: "44321000", debit: 0, credit: 180 }] });
+    await setDoc(doc(db, "pieces/t2"), { journal: "ACH", numero: "ACH-2026-0010", date: "2026-05-12", exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: [{ compte: "60571000", debit: 500, credit: 0 }, { compte: "44520000", debit: 90, credit: 0 }, { compte: "40110000", debit: 0, credit: 590 }] });
+  });
+  await pg.goto("http://127.0.0.1:8765/#balance");
+  await pg.selectOption("#bmode", "V");
+  await pg.waitForFunction(() => /Détail par compte de TVA/.test(document.querySelector("#main").textContent), null, { timeout: 5000 });
+  const tv = await pg.evaluate(() => [...document.querySelectorAll("#etatdoc tbody tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim()).join(" | ")));
+  ok(tv.some(t => /^mai 2026 \| 1 000 \| 180 \| 0 \| 90 \| 0 \| 90 \| 0$/i.test(t)), `déclaration de TVA de mai 2026 : collectée 180, déductible 90, à payer 90 (${tv.find(t => /^mai/i.test(t))})`);
+  await pg.selectOption("#bmode", "");
+
+  /* 11. modèle d'écriture */
+  await pg.goto("http://127.0.0.1:8765/#saisie");
+  await pg.click('button[data-jr="OD"]');
+  await pg.click("#newp");
+  await pg.fill("#l0c", "5711"); await pg.fill("#l0l", "Approvisionnement mensuel de la caisse"); await pg.fill("#l0d", "50000");
+  await pg.fill("#l1c", "5211"); await pg.fill("#l1k", "50000");
+  await pg.click("text=Modèle d'écriture"); await pg.fill("#mod_nom", "Caisse mensuelle"); await pg.click("#mod_save");
+  await pg.waitForFunction(() => /Modèle « Caisse mensuelle » enregistré/.test(document.querySelector("#toast").textContent), null, { timeout: 10000 });
+  await pg.click("#cancelp").catch(() => {});
+  await pg.goto("http://127.0.0.1:8765/#saisie"); await pg.click('button[data-jr="OD"]');
+  await pg.waitForSelector("#newp_mod");
+  await pg.selectOption("#newp_mod", { label: "Caisse mensuelle" });
+  await pg.waitForSelector("#l0c");
+  ok(await pg.inputValue("#l0c") === "5711" && await pg.inputValue("#l0d") === "50000" && await pg.inputValue("#l1c") === "5211" && await pg.inputValue("#pnum") === "OD-2026-0004", "nouvelle pièce préparée depuis le modèle « Caisse mensuelle »");
+  const M = await admin(async db => (await getDocs(collection(db, "modeles"))).docs.map(d => d.data()));
+  ok(M.length === 1 && M[0].creePar === U.daf && M[0].journal === "OD", "modèle enregistré en base avec son auteur");
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
