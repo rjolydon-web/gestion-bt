@@ -1,0 +1,14 @@
+{
+  "name": "gestion-bt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project bt-regles-test \"node --test tests/*.test.mjs\"",
+    "e2e": "firebase emulators:exec --only auth,firestore --project bt-e2e \"node tests/e2e.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
+    "firebase": "12.19.0",
+    "firebase-tools": "14.27.0"
+  }
+}

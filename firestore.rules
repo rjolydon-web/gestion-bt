@@ -21,15 +21,82 @@ service cloud.firestore {
       return request.resource.data.get("statut", "Brouillon") != "Validée"
         && (resource == null || resource.data.get("statut", "") != "Validée");
     }
+    function uid() { return request.auth.uid; }
+    /* droits par rôle (parametres/roles), comme dans l'outil ; le propriétaire (DAF) les a tous */
+    function mesRoles() {
+      return exists(rolesPath()) ? get(rolesPath()).data.get("membres", {}).get(uid(), {}).get("roles", []) : [];
+    }
+    function perm(p, defaut) {
+      return niv(4) || (niv(3) && exists(rolesPath()) && get(rolesPath()).data.get("perms", {}).get(p, defaut).hasAny(mesRoles()));
+    }
+    /* mois clôturé : clotures/AAAA-MM au statut « Clôturé » */
+    function cloPath(ym) { return /databases/$(database)/documents/clotures/$(ym); }
+    function moisClos(d) {
+      return d is string && d.size() >= 7 && exists(cloPath(d[0:7])) && get(cloPath(d[0:7])).data.get("statut", "") == "Clôturé";
+    }
+    function nouv() { return request.resource.data; }
+    function anc() { return resource.data; }
+    function modifies() { return nouv().diff(anc()).affectedKeys(); }
+    /* auteur : la création porte creePar = compte connecté, chaque modification modifiePar = compte connecté,
+       et l'auteur d'origine ne change pas. Le propriétaire en est dispensé (restauration d'une sauvegarde). */
+    function auteurCreation() { return niv(4) || nouv().get("creePar", "") == uid(); }
+    function auteurModif() {
+      return niv(4) || (nouv().get("modifiePar", "") == uid()
+        && (!("creePar" in anc()) || nouv().get("creePar", "") == anc().creePar));
+    }
+    /* écritures : une pièce validée est intangible ; aucune écriture datée d'un mois clôturé */
+    function pieceValidee(d) { return d.get("statut", "") == "Validée"; }
+    function validationPieceOk() {
+      return !pieceValidee(nouv()) || (
+        perm("valider", ["ac", "daf"])
+        && nouv().get("validePar", "") == uid()
+        && nouv().get("lignes", []) == anc().get("lignes", [])
+        && (niv(4) || anc().get("creePar", "") != uid()));
+    }
+    /* ordonnances : champs figés après la signature (sauf reprise de l'existant) */
+    function ordSignee(d) { return d.get("statut", "") in ["Signée", "Émise", "Débitée"]; }
+    function ordReprise() { return anc().get("reprise", false) == true; }
+    function ordVerrouOk() {
+      return ordReprise() || !ordSignee(anc()) || !modifies().hasAny(["montant", "montantDev", "devise", "taux", "beneficiaire", "benefNom", "benefBanque", "benefRib", "benefIfu", "compteBanque", "mode", "codeBudget", "contrepartie", "categorie", "section", "nature", "objet", "engagement", "facture"]);
+    }
+    function ordVisaOk() {
+      return ordReprise() || nouv().get("visa", null) == null || anc().get("visa", null) != null || (
+        perm("ordVisa", ["ac", "daf"]) && nouv().visa.get("par", "") == uid() && (niv(4) || anc().get("creePar", "") != uid()));
+    }
+    function ordSignOk() {
+      return ordReprise() || nouv().get("statut", "") != "Signée" || anc().get("statut", "") == "Signée" || (
+        perm("ordSign", ["daf"]) && nouv().get("signePar", "") == uid() && nouv().get("signeAtteste", false) == true
+        && nouv().get("visa", null) != null
+        && (niv(4) || (anc().get("creePar", "") != uid() && nouv().visa.get("par", "") != uid())));
+    }
+    function ordEmisOk() {
+      return ordReprise() || nouv().get("statut", "") != "Émise" || anc().get("statut", "") == "Émise" || (
+        perm("ordEmit", ["ac", "caisse", "daf"]) && nouv().get("emisPar", "") == uid()
+        && (niv(4) || (anc().get("creePar", "") != uid() && anc().get("signePar", "") != uid())));
+    }
+    /* factures : une facture émise est figée ; une facture annulée ne se rétablit pas */
+    function factEmise(d) { return d.get("type", "") == "facture" && d.get("statut", "Brouillon") != "Brouillon"; }
+    function factOk() {
+      return (!factEmise(anc()) || !modifies().hasAny(["client", "date", "lignes", "tva", "ht", "montantTva", "ttc", "numero", "type", "exercice"]))
+        && (anc().get("statut", "") != "Annulée" || nouv().get("statut", "") == "Annulée")
+        && (anc().get("type", "") != "facture" || nouv().get("statut", "") != "Annulée" || anc().get("statut", "") == "Annulée" || perm("factAnn", ["daf"]));
+    }
     match /acces/config {
       allow read: if request.auth != null;
       allow create: if request.auth != null && request.resource.data.proprietaire == request.auth.uid;
-      allow update: if niv(4) && request.resource.data.proprietaire == resource.data.proprietaire;
+      /* transfert de propriété : par le propriétaire seul, vers un Éditeur déjà habilité, l'ancien propriétaire devenant Éditeur */
+      allow update: if niv(4) && (request.resource.data.proprietaire == resource.data.proprietaire
+        || (resource.data.membres.get(request.resource.data.proprietaire, "") == "admin"
+            && request.resource.data.membres.get(uid(), "") == "admin"));
       allow delete: if false;
     }
-    match /profils/{uid} {
-      allow read: if niv(1) || (request.auth != null && request.auth.uid == uid);
-      allow write: if request.auth != null && request.auth.uid == uid;
+    match /profils/{pid} {
+      allow read: if niv(1) || (request.auth != null && request.auth.uid == pid);
+      /* le nom affiché dans le journal des interventions n'est modifiable que par le DAF */
+      allow create: if request.auth != null && request.auth.uid == pid && nouv().get("email", "") == request.auth.token.email;
+      allow update: if niv(4) || (request.auth != null && request.auth.uid == pid && !modifies().hasAny(["nom"])
+        && (!modifies().hasAny(["email"]) || nouv().get("email", "") == request.auth.token.email));
+      allow delete: if niv(4);
     }
     match /personnel/{id} {
       allow read: if niv(4) || paiePrep();
@@ -52,13 +119,15 @@ service cloud.firestore {
       allow read: if niv(1);
       allow write: if niv(4);
     }
-    match /utilisateurs/{uid} {
+    match /utilisateurs/{u} {
       allow read: if niv(1);
-      allow write: if niv(4) || (niv(2) && request.auth.uid == uid);
+      allow write: if niv(4) || (niv(2) && request.auth.uid == u);
     }
+    /* journal des interventions : ajout seul, une entrée par document, auteur = compte connecté, heure du serveur */
     match /audit/{id} {
       allow read: if niv(3);
-      allow write: if niv(3);
+      allow create: if niv(2) && nouv().get("by", "") == uid() && nouv().get("ts", null) == request.time;
+      allow update, delete: if false;
     }
     match /sauvegardes/{id} {
       allow read: if niv(3);
@@ -70,7 +139,14 @@ service cloud.firestore {
     }
     match /pieces/{id} {
       allow read: if niv(1);
-      allow write: if niv(3);
+      allow create: if niv(3) && auteurCreation() && !moisClos(nouv().get("date", ""))
+        && (niv(4) || !pieceValidee(nouv()));
+      allow update: if niv(3) && auteurModif() && !pieceValidee(anc())
+        && !moisClos(anc().get("date", "")) && !moisClos(nouv().get("date", ""))
+        && validationPieceOk();
+      /* seule exception : à la réouverture d'un exercice, le DAF retire la pièce d'à-nouveaux issue de la clôture */
+      allow delete: if niv(3) && !moisClos(anc().get("date", ""))
+        && (!pieceValidee(anc()) || (niv(4) && anc().get("origine", "") == "cloture"));
     }
     match /engagements/{id} {
       allow read: if niv(1);
@@ -82,7 +158,9 @@ service cloud.firestore {
     }
     match /ordonnances/{id} {
       allow read: if niv(1);
-      allow write: if niv(3);
+      allow create: if niv(3) && auteurCreation();
+      allow update: if niv(3) && auteurModif() && ordVerrouOk() && ordVisaOk() && ordSignOk() && ordEmisOk();
+      allow delete: if niv(3) && (ordReprise() || anc().get("statut", "Préparée") == "Préparée");
     }
     match /bordereaux/{id} {
       allow read: if niv(1);
@@ -146,7 +224,9 @@ service cloud.firestore {
     }
     match /factures/{id} {
       allow read: if niv(1);
-      allow write: if niv(3);
+      allow create: if niv(3) && auteurCreation();
+      allow update: if niv(3) && auteurModif() && factOk();
+      allow delete: if niv(3) && anc().get("statut", "Brouillon") == "Brouillon";
     }
     match /referentiel/{id} {
       allow read: if niv(1);
