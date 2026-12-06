@@ -169,6 +169,30 @@ try {
   ok(tc.includes("03/2026 | VTE Ventes | 3 | 1 800 | 1 800") && tc.includes(" | Total mars 2026 | 3 | 1 800 | 1 800") && tc.some(t => /TOTAL GÉNÉRAL \| 5 \| 3 000 \| 3 000$/.test(t)), "journal centralisateur : VTE de mars 2026 = 3 pièces, 1 800");
   if (process.env.SHOT3) await pg.screenshot({ path: process.env.SHOT3, fullPage: true });
   await pg.selectOption("#bmode", "");
+  /* 7 bis. impression de la balance et du grand livre (window.print neutralisé, on lit la zone imprimée) */
+  const imprime = async (btn, pdf) => {
+    await pg.evaluate(() => { window.__pr = 0; window.print = () => { window.__pr++; }; });
+    await pg.click(btn);
+    const r = await pg.evaluate(() => ({ n: window.__pr, t: document.querySelector("#printzone").textContent.replace(/\s+/g, " "), logo: !!document.querySelector("#printzone .bt-phead img") }));
+    if (pdf) { await pg.evaluate(() => document.body.classList.add("printing")); await pg.emulateMedia({ media: "print" }); await pg.pdf({ path: pdf, landscape: true, format: "A4", margin: { top: 0, bottom: 0, left: 0, right: 0 } }); await pg.emulateMedia({ media: "screen" }); await pg.evaluate(() => document.body.classList.remove("printing")); }
+    await pg.evaluate(() => { document.querySelector("#printzone").innerHTML = ""; });
+    return r;
+  };
+  await pg.waitForSelector("#bal_print");
+  const pb = await imprime("#bal_print", process.env.PDFDIR && process.env.PDFDIR + "/balance.pdf");
+  ok(pb.n === 1 && pb.logo && /Balance générale/.test(pb.t) && /Du 01\/01\/2026 au 31\/12\/2026/.test(pb.t) && /TOTAL GÉNÉRAL/.test(pb.t) && /Visa du DAF/.test(pb.t), "balance imprimée avec en-tête société, période et totaux");
+  await pg.goto("http://127.0.0.1:8765/#grand-livre");
+  await pg.waitForSelector("#glc");
+  await pg.fill("#glc", "4111"); await pg.press("#glc", "Tab");
+  await pg.fill("#glc2", "4114ABDT"); await pg.press("#glc2", "Tab");
+  await pg.waitForFunction(() => /3 compte\(s\) mouvementé/.test(document.querySelector("#main").textContent), null, { timeout: 5000 });
+  const pg1 = await imprime("#gl_print", process.env.PDFDIR && process.env.PDFDIR + "/grand_livre.pdf");
+  ok(pg1.n === 1 && pg1.logo && /Grand livre des comptes 4111 à 4114ABDT/.test(pg1.t) && /4111ARTS/.test(pg1.t) && /4111SIMA/.test(pg1.t) && /4114ABDT/.test(pg1.t) && !/70611000/.test(pg1.t) && /TOTAL DE LA PLAGE \(3 comptes\)/.test(pg1.t), "grand livre d'une plage de comptes imprimé, compte par compte avec totaux");
+  await pg.fill("#glc2", ""); await pg.press("#glc2", "Tab");
+  await pg.fill("#glc", "70611000"); await pg.press("#glc", "Tab");
+  await pg.waitForFunction(() => /Grand livre du compte 70611000/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
+  const pg2 = await imprime("#gl_print");
+  ok(/Solde au 31\/12\/2026 créditeur/.test(pg2.t) && /1 800/.test(pg2.t), "grand livre d'un compte : solde final créditeur de 1 800");
   /* 8. extourne d'une pièce au 1er du mois suivant */
   await pg.goto("http://127.0.0.1:8765/#saisie");
   await pg.click('button[data-jr="VTE"]');
