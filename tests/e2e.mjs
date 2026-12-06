@@ -199,16 +199,37 @@ try {
   await pg.click("text=VTE-2026-0001");
   await pg.click("#pc_ext");
   ok(await pg.inputValue("#pdate") === "2026-04-01" && await pg.inputValue("#l0c") === "4111ARTS" && await pg.inputValue("#l0k") === "1000", "extourne préparée au 01/04/2026, sens inversé");
-  /* 9. liasse DGI : tableau des flux de trésorerie et fichier XML e-services */
+  /* 9. états financiers : modèle unique de la liasse DGI (onglets, saisie, fichier XML e-services) */
   await pg.goto("http://127.0.0.1:8765/#etats");
-  await pg.click('[data-etk="tft"]');
-  await pg.waitForFunction(() => /TABLEAU DES FLUX DE TRÉSORERIE/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
-  const tft = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll("#etatdoc tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim())).filter(c => c.length === 3 && /^[A-Z]{2}$/.test(c[0])).map(c => [c[0], c[2]])));
-  ok(tft.FA === "1 800" && tft.FD === "-1 800" && tft.ZB === "0" && tft.ZH === "0" && !/Écart de/.test(await pg.textContent("#etatdoc")), `TFT : CAFG 1 800, variation des créances -1 800, trésorerie de clôture cohérente (${JSON.stringify(tft)})`);
-  await pg.click('[data-etk="dgi"]');
-  await pg.waitForSelector("#dgi_xml");
-  await pg.fill("#lf_rccm", "RB/COT/07 B 1234"); await pg.click("#dgi_save");
-  await pg.waitForFunction(() => /enregistrés/.test(document.querySelector("#toast").textContent), null, { timeout: 10000 });
+  await pg.waitForSelector("#ld_sh");
+  ok(/BILAN ACTIF/.test(await pg.textContent("#etatdoc")) && (await pg.$$eval("#ld_sh option", o => o.length)) === 57, "États financiers : onglets du modèle DGI, bilan actif par défaut");
+  if (process.env.SHOT4) for (const [k, f] of [["ACTIF", "actif"], ["GARDE", "garde"], ["RESULTAT", "resultat"], ["NOTE 3A", "note3a"]]) { await pg.selectOption("#ld_sh", k); await (await pg.$("#main")).screenshot({ path: `${process.env.SHOT4}-${f}.png` }); }
+  await pg.selectOption("#ld_sh", "TFT");
+  await pg.waitForFunction(() => /TABLEAU DES FLUX DE TRESORERIE/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
+  const tft = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll("#etatdoc tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim())).filter(c => c.length === 4 && /^[A-Z]{2}$/.test(c[0])).map(c => [c[0], c[2]])));
+  ok(tft.FA === "1 800" && tft.FD === "-1 800" && tft.ZB === "0" && tft.ZH === "0" && !/écart de contrôle/.test(await pg.textContent("#main")), `TFT : CAFG 1 800, variation des créances -1 800, trésorerie de clôture cohérente (${JSON.stringify(tft)})`);
+  await pg.selectOption("#ld_sh", "NOTE 7");
+  await pg.waitForFunction(() => /NOTE 7 : CLIENTS/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
+  await pg.click("#ld_edit");
+  await pg.waitForSelector('[data-ld="NO_NOTE7|NO_NOTE7_1|montant_4"]', { timeout: 5000 }).catch(() => {});
+  ok(!(await pg.$('[data-ld="NO_NOTE7|NO_NOTE7_1|montant_1"]')) && !!(await pg.$('[data-ld="NO_NOTE7|NO_NOTE7_1|montant_4"]')), "note 7 : montant calculé verrouillé, échéance à plus d'un an saisissable");
+  await pg.click("#ld_cancel");
+  await pg.selectOption("#ld_sh", "FICHE R1");
+  await pg.click("#ld_edit");
+  await pg.fill('[data-ld="NO_FR1A|NO_FR1_ZE2|texte_1"]', "RB/COT/07 B 1234");
+  await pg.click("#ld_save");
+  await pg.waitForFunction(() => /Liasse enregistrée/.test(document.querySelector("#toast").textContent), null, { timeout: 10000 });
+  await pg.selectOption("#ld_sh", "FICHE R3");
+  await pg.click("#ld_edit");
+  await pg.fill('[data-lv="NO_FR3A|0|texte_1"]', "AGOSSOU Jean"); await pg.fill('[data-lv="NO_FR3A|0|texte_4"]', "Directeur général");
+  await pg.click("#ld_save");
+  await pg.waitForFunction(() => /AGOSSOU Jean/.test(document.querySelector("#etatdoc").textContent) && !document.querySelector("[data-lv]"), null, { timeout: 10000 });
+  await pg.selectOption("#ld_sh", "NOTE 35");
+  await pg.click("#ld_edit");
+  await pg.fill('[data-ld="NO_NOTE35|NO_NOTE35_1|texte_1"]', "Effectif stable, 13 salariés");
+  await pg.click("#ld_save");
+  await pg.waitForFunction(() => /Effectif stable/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 10000 });
+  ok(/NOTE 35[^<]*<\/option>/.test(await pg.innerHTML("#ld_sh")) && !/NOTE 35 : [^<]*\(N\/A\)/.test(await pg.innerHTML("#ld_sh")) && /\(N\/A\)/.test(await pg.innerHTML("#ld_sh")), "fiche R4 : note 35 applicable après saisie, notes vides marquées N/A");
   const [dlx] = await Promise.all([pg.waitForEvent("download"), pg.click("#dgi_xml")]);
   const xml = readFileSync(await dlx.path(), "utf8"); if (process.env.XMLOUT) (await import("node:fs")).writeFileSync(process.env.XMLOUT, xml);
   ok(/^NO-LIASSE_NO-3202588950989-\d{8}-\d{6}\.xml$/.test(dlx.suggestedFilename()), `nom du fichier au format DGI (${dlx.suggestedFilename()})`);
@@ -220,6 +241,8 @@ try {
     && xml.includes("<line><l>NO_FR1_ZE2</l><k><id>texte_1</id><o>RB/COT/07 B 1234</o></k></line>"), "fichier XML e-services : identification, bilan, compte de résultat, TFT, fiche R1");
   ok(xml.includes("<line><l>NO_NOTE7_1</l><k><id>montant_1</id><o>1800</o></k>") && xml.includes("<line><l>NO_NOTE21A_25</l><k><id>montant_1</id><o>1800</o></k></line>")
     && xml.includes("<tab><idEdiType>NO_FR2B</idEdiType><data><line><k><id>texte_1</id>"), "fichier XML : notes 7 et 21 calculées, activités de la fiche R2");
+  ok(xml.includes("<tab><idEdiType>NO_FR3A</idEdiType><data><line><k><id>texte_1</id><o>AGOSSOU Jean</o></k><k><id>texte_4</id><o>Directeur général</o></k></line>")
+    && xml.includes("<line><l>NO_NOTE35_1</l><k><id>texte_1</id><o>Effectif stable, 13 salariés</o></k></line>"), "fichier XML : dirigeants (fiche R3) et note 35 saisis dans la liasse");
   /* 10. déclaration de TVA */
   await admin(async db => {
     await setDoc(doc(db, "pieces/t1"), { journal: "VTE", numero: "VTE-2026-0010", date: "2026-05-10", exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: [{ compte: "4111ARTS", debit: 1180, credit: 0 }, { compte: "70611000", debit: 0, credit: 1000 }, { compte: "44321000", debit: 0, credit: 180 }] });
