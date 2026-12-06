@@ -178,7 +178,10 @@ try {
     await pg.evaluate(() => { document.querySelector("#printzone").innerHTML = ""; });
     return r;
   };
+  /* les montants ne passent jamais à la ligne (écran) */
+  const coupes = () => pg.evaluate(() => [...document.querySelectorAll("#etatdoc td, #etatdoc th")].filter(c => /^[-−]?\d{1,3}([\s\u00a0\u202f]\d{3})+$/.test(c.textContent.trim()) && getComputedStyle(c).whiteSpace !== "nowrap").map(c => c.textContent.trim()));
   await pg.waitForSelector("#bal_print");
+  ok((await coupes()).length === 0, "balance : montants sur une seule ligne");
   const pb = await imprime("#bal_print", process.env.PDFDIR && process.env.PDFDIR + "/balance.pdf");
   ok(pb.n === 1 && pb.logo && /Balance générale/.test(pb.t) && /Du 01\/01\/2026 au 31\/12\/2026/.test(pb.t) && /TOTAL GÉNÉRAL/.test(pb.t) && /Visa du DAF/.test(pb.t), "balance imprimée avec en-tête société, période et totaux");
   await pg.goto("http://127.0.0.1:8765/#grand-livre");
@@ -192,6 +195,7 @@ try {
   await pg.fill("#glc", "70611000"); await pg.press("#glc", "Tab");
   await pg.waitForFunction(() => /Grand livre du compte 70611000/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
   const pg2 = await imprime("#gl_print");
+  ok((await coupes()).length === 0, "grand livre : montants sur une seule ligne");
   ok(/Solde au 31\/12\/2026 créditeur/.test(pg2.t) && /1 800/.test(pg2.t), "grand livre d'un compte : solde final créditeur de 1 800");
   /* 8. extourne d'une pièce au 1er du mois suivant */
   await pg.goto("http://127.0.0.1:8765/#saisie");
@@ -204,10 +208,12 @@ try {
   await pg.waitForSelector("#ld_sh");
   ok(/BILAN ACTIF/.test(await pg.textContent("#etatdoc")) && (await pg.$$eval("#ld_sh option", o => o.length)) === 57, "États financiers : onglets du modèle DGI, bilan actif par défaut");
   if (process.env.SHOT4) for (const [k, f] of [["ACTIF", "actif"], ["GARDE", "garde"], ["RESULTAT", "resultat"], ["NOTE 3A", "note3a"]]) { await pg.selectOption("#ld_sh", k); await (await pg.$("#main")).screenshot({ path: `${process.env.SHOT4}-${f}.png` }); }
+  { const c = await coupes(); ok(c.length === 0, `bilan actif : montants sur une seule ligne ${c.slice(0, 5).join(" / ")}`); }
   await pg.selectOption("#ld_sh", "TFT");
   await pg.waitForFunction(() => /TABLEAU DES FLUX DE TRESORERIE/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
   const tft = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll("#etatdoc tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim())).filter(c => c.length === 4 && /^[A-Z]{2}$/.test(c[0])).map(c => [c[0], c[2]])));
   ok(tft.FA === "1 800" && tft.FD === "-1 800" && tft.ZB === "0" && tft.ZH === "0" && !/écart de contrôle/.test(await pg.textContent("#main")), `TFT : CAFG 1 800, variation des créances -1 800, trésorerie de clôture cohérente (${JSON.stringify(tft)})`);
+  { const c = await coupes(); ok(c.length === 0, `TFT : montants sur une seule ligne ${c.slice(0, 5).join(" / ")}`); }
   await pg.selectOption("#ld_sh", "NOTE 7");
   await pg.waitForFunction(() => /NOTE 7 : CLIENTS/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
   await pg.click("#ld_edit");
