@@ -105,7 +105,7 @@ label.btn{display:inline-block}
   .g2{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-#printzone{display:none}.bt-pdate{display:none}@media print{body.printing .bt-pg{box-sizing:border-box;width:210mm;height:296mm;padding:12mm 13mm 7mm!important;display:flex;flex-direction:column;overflow:hidden}body.printing .bt-pgf{margin-top:auto!important}body.printing .bt-pdate{display:block}.pzt{width:100%;border-collapse:collapse}.pzt>*>tr>td{padding:0}.pzt td.pzc{padding:0 12mm}.pzf{position:fixed;left:12mm;right:12mm;bottom:6mm;background:#fff}.pzd{font-size:7pt;color:#5A6270;text-align:center;margin-top:3px;font-family:Arial,sans-serif}html,body{height:auto!important;min-height:0!important}body.printing{margin:0!important;padding:0!important}body.printing>*:not(#printzone){display:none!important}body.printing #printzone{display:block;background:#fff;color:#000}body.printing{background:#fff!important}@page{size:A4 landscape;margin:1.2cm}}
+.bt-phead{display:none}.bt-glh{background:var(--soft);font-size:13px}#printzone{display:none}.bt-pdate{display:none}@media print{body.printing .bt-pg{box-sizing:border-box;width:210mm;height:296mm;padding:12mm 13mm 7mm!important;display:flex;flex-direction:column;overflow:hidden}body.printing .bt-pgf{margin-top:auto!important}body.printing .bt-pdate{display:block}.pzt{width:100%;border-collapse:collapse}.pzt>*>tr>td{padding:0}.pzt td.pzc{padding:0 12mm}.pzf{position:fixed;left:12mm;right:12mm;bottom:6mm;background:#fff}.pzd{font-size:7pt;color:#5A6270;text-align:center;margin-top:3px;font-family:Arial,sans-serif}html,body{height:auto!important;min-height:0!important}body.printing{margin:0!important;padding:0!important}body.printing>*:not(#printzone){display:none!important}body.printing #printzone{display:block;background:#fff;color:#000}#printzone .bt-phead{display:block}#printzone .bt-ptitle{display:none}#printzone .tw{overflow:visible;border:0;border-radius:0;background:#fff}#printzone .tw table{width:100%;border-collapse:collapse;font-size:8pt;font-family:Arial,sans-serif}#printzone .tw th,#printzone .tw td{padding:2px 4px;border:0.5pt solid #999}#printzone .tw thead{display:table-header-group}#printzone .tw tr{break-inside:avoid}#printzone .tw tr.tot td{background:#f0f0f0}#printzone .tw .n{text-align:right;white-space:nowrap}#printzone .tw .muted{color:#444}#printzone .bt-gl{break-inside:auto}#printzone .bt-glh{background:#e4e4e4!important;font-size:9pt}body.printing{background:#fff!important}@page{size:A4 landscape;margin:1.2cm}}
 </style>
 
 <div class="app">
@@ -510,22 +510,45 @@ async function savePiece(){readForm();const p=S.edit,{e,w,L}=checkPiece(p);
 }
 
 /* ---------- Grand livre ---------- */
-function vGL(){
-  const c=S.glc,from=S.glf||`${S.ex}-01-01`,to=S.glt||`${S.ex}-12-31`;
-  const L=allLines().filter(l=>l.compte===c).sort((a,b)=>(a.date+a.numero).localeCompare(b.date+b.numero));
-  const rep=L.filter(l=>l.date<from).reduce((s,l)=>s+(+l.debit||0)-(+l.credit||0),0);
-  const P=L.filter(l=>l.date>=from&&l.date<=to);let run=rep;
-  const tD=P.reduce((s,l)=>s+(+l.debit||0),0),tC=P.reduce((s,l)=>s+(+l.credit||0),0);
-  return head("Grand livre","Mouvements d'un compte et solde progressif.",`<button class="btn" id="xgl">Exporter (CSV)</button>`)+lists()+
-  `<div class="panel row" style="margin-bottom:16px"><label class="f" for="glc">Compte<input id="glc" list="dl-cpt" value="${esc(c)}"></label>
+/* comptes de la plage « du compte … au compte … » (bornes incluses, un compte de regroupement couvre ses sous-comptes) */
+const glIn=(c,a,b)=>{c=String(c);return c>=a&&(c<=b||c.startsWith(b));};
+function glData(){const a=String(S.glc||"").trim(),b=String(S.glc2||"").trim(),from=S.glf||`${S.ex}-01-01`,to=S.glt||`${S.ex}-12-31`,vo=S.glv==="V",M={};
+  for(const p of allPieces()){if(vo&&p.statut!=="Validée")continue;
+    for(const l0 of p.lignes||[]){const c=String(l0.compte||"");if(b?!glIn(c,a,b):c!==a)continue;(M[c]=M[c]||[]).push({...l0,date:p.date,journal:p.journal,numero:p.numero,ref:p.ref,pid:p.id});}}
+  const C=Object.keys(M).sort().map(c=>{const L=M[c].sort((x,y)=>(x.date+x.numero).localeCompare(y.date+y.numero)),rep=L.filter(l=>l.date<from).reduce((s,l)=>s+(+l.debit||0)-(+l.credit||0),0),
+    P=L.filter(l=>l.date>=from&&l.date<=to),tD=P.reduce((s,l)=>s+(+l.debit||0),0),tC=P.reduce((s,l)=>s+(+l.credit||0),0);return {c,rep,P,tD,tC,fin:rep+tD-tC};})
+    .filter(x=>!b||x.P.length||Math.abs(x.rep)>0.004);
+  if(!b&&!C.length)C.push({c:a,rep:0,P:[],tD:0,tC:0,fin:0});
+  return {a,b,from,to,vo,C};}
+const sens=v=>Math.abs(v)<0.5?"":v>0?"débiteur":"créditeur";
+function glTable(x){let run=x.rep;
+  return `<div class="tw bt-gl" style="margin-bottom:14px"><table><thead><tr><th colspan="9" class="bt-glh"><span class="code">${esc(x.c)}</span> · ${esc(cptLib(x.c)||"Compte absent du plan")}</th></tr>
+   <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Réf.</th><th>Libellé</th><th>Tiers</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
+   <tr><td colspan="6" class="muted">Report au ${dfr(S.glf||`${S.ex}-01-01`)}</td><td class="n">${x.rep>0?fm(x.rep):""}</td><td class="n">${x.rep<0?fm(-x.rep):""}</td><td class="n">${fm(x.rep)}</td></tr>
+   ${x.P.map(l=>{run+=(+l.debit||0)-(+l.credit||0);return `<tr class="click" data-open="${l.journal}|${l.pid}"><td>${dfr(l.date)}</td><td>${l.journal}</td><td class="code">${esc(l.numero)}</td><td>${esc(l.ref)}</td><td>${esc(l.libelle)}</td><td>${esc(l.tiers)}</td><td class="n">${fm(l.debit)}</td><td class="n">${fm(l.credit)}</td><td class="n">${fm(run)}</td></tr>`;}).join("")||`<tr><td colspan="9" class="muted">Aucun mouvement sur la période.</td></tr>`}
+   <tr class="tot"><td colspan="6">Total des mouvements de la période</td><td class="n">${fm(x.tD)}</td><td class="n">${fm(x.tC)}</td><td></td></tr>
+   <tr class="tot" style="font-weight:700"><td colspan="6">Solde au ${dfr(S.glt||`${S.ex}-12-31`)} ${sens(x.fin)}</td><td class="n">${x.fin>0?fm(x.fin):""}</td><td class="n">${x.fin<0?fm(-x.fin):""}</td><td class="n">${fm(x.fin)}</td></tr></tbody></table></div>`;}
+function vGL(){const {a,b,from,to,vo,C}=glData(),one=!b,x0=C[0];
+  const T={rep:0,tD:0,tC:0,fin:0};C.forEach(x=>{for(const k in T)T[k]+=x[k];});
+  const titre=one?`Grand livre du compte ${a}`:`Grand livre des comptes ${a} à ${b}`;
+  return head("Grand livre","Mouvements d'un compte, ou d'une plage de comptes, et solde progressif. Le bouton Imprimer ouvre l'impression du navigateur : choisissez une imprimante ou « Enregistrer au format PDF ».",`<button class="btn pri" id="gl_print">Imprimer / PDF</button><button class="btn" id="xgl">Exporter (CSV)</button>`)+lists()+
+  `<div class="panel row" style="margin-bottom:16px"><label class="f" for="glc">${one?"Compte":"Du compte"}<input id="glc" list="dl-cpt" value="${esc(a)}"></label>
+   <label class="f" for="glc2">Au compte (facultatif)<input id="glc2" list="dl-cpt" value="${esc(b)}" placeholder="un seul compte"></label>
    <label class="f" for="glf">Du<input type="date" id="glf" value="${from}"></label><label class="f" for="glt">Au<input type="date" id="glt" value="${to}"></label>
-   <div style="flex:2 1 220px"><b>${esc(cptLib(c)||"Compte absent du plan")}</b><div class="muted">Solde final : <span class="eq">${fm0(rep+tD-tC)}</span> ${rep+tD-tC>=0?"débiteur":"créditeur"}</div></div></div>
-  <div class="tw"><table><thead><tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Réf.</th><th>Libellé</th><th>Tiers</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Solde</th></tr></thead><tbody>
-   <tr><td colspan="6" class="muted">Report au ${dfr(from)}</td><td></td><td></td><td class="n">${fm(rep)}</td></tr>
-   ${P.map(l=>{run+=(+l.debit||0)-(+l.credit||0);return `<tr class="click" data-open="${l.journal}|${l.pid}"><td>${dfr(l.date)}</td><td>${l.journal}</td><td class="code">${esc(l.numero)}</td><td>${esc(l.ref)}</td><td>${esc(l.libelle)}</td><td>${esc(l.tiers)}</td><td class="n">${fm(l.debit)}</td><td class="n">${fm(l.credit)}</td><td class="n">${fm(run)}</td></tr>`;}).join("")}
-   <tr class="tot"><td colspan="6">Total de la période</td><td class="n">${fm(tD)}</td><td class="n">${fm(tC)}</td><td class="n">${fm(rep+tD-tC)}</td></tr></tbody></table></div>
-   ${P.length?"":`<div class="empty">Aucun mouvement sur ce compte pendant la période.</div>`}`;
+   <label class="f" for="glv">Écritures<select id="glv"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label>
+   <div style="flex:2 1 220px">${one?`<b>${esc(cptLib(a)||"Compte absent du plan")}</b><div class="muted">Solde final : <span class="eq">${fm0(x0.fin)}</span> ${sens(x0.fin)}</div>`:`<b>${C.length} compte(s) mouvementé(s)</b><div class="muted">Solde net de la plage : <span class="eq">${fm0(T.fin)}</span> ${sens(T.fin)}</div>`}</div></div>
+  <div id="etatdoc">${prHead(titre,`Période du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA`)}
+  ${C.map(glTable).join("")}
+  ${!one&&C.length>1?`<div class="tw bt-gl"><table><tbody><tr class="tot" style="font-weight:700"><td>TOTAL DE LA PLAGE (${C.length} comptes)</td><td class="n">Report ${fm(T.rep)}</td><td class="n">Débit ${fm(T.tD)}</td><td class="n">Crédit ${fm(T.tC)}</td><td class="n">Solde ${fm(T.fin)}</td></tr></tbody></table></div>`:""}
+  ${C.length?"":`<div class="empty">Aucun compte mouvementé dans cette plage.</div>`}${prFoot()}</div>`;
 }
+function xGL(){const {a,b,C}=glData(),r=[["compte","intitule","date","journal","piece","ref","libelle","tiers","debit","credit","solde"]];
+  C.forEach(x=>{let run=x.rep;const lib=cptLib(x.c)||"";r.push([x.c,lib,S.glf||`${S.ex}-01-01`,"","","","Report","",x.rep>0?nfx(x.rep):"",x.rep<0?nfx(-x.rep):"",nfx(x.rep)]);
+    x.P.forEach(l=>{run+=(+l.debit||0)-(+l.credit||0);r.push([x.c,lib,l.date,l.journal,l.numero,l.ref,l.libelle,l.tiers,nfx(l.debit),nfx(l.credit),nfx(run)]);});});
+  dl(`BT_grand_livre_${a}${b?"_a_"+b:""}_${S.glf||S.ex}_${S.glt||""}.csv`.replace(/_\.csv$/,".csv"),r);}
+/* en-tête et pied des états comptables imprimés : logo, adresse, titre, période ; masqués à l'écran */
+function prHead(t,sub){return `<div class="bt-phead">${mxHead(esc(t),esc(sub))}</div>`;}
+function prFoot(){const u=(S.names&&S.names[S.uid])||(S.user&&S.user.email)||"";return `<div class="bt-phead" style="margin-top:14px;font-size:8.5pt"><table style="width:100%"><tr><td style="width:50%">Établi par : ${esc(u)}</td><td style="text-align:right">Visa du DAF :</td></tr><tr><td style="height:40px"></td><td></td></tr></table></div>`;}
 
 /* ---------- Balance ---------- */
 function dayBefore(d){const x=new Date(d+"T00:00:00Z");x.setUTCDate(x.getUTCDate()-1);return x.toISOString().slice(0,10);}
@@ -581,11 +604,11 @@ function vCentral(){const {from,to,R}=centralData(),vo=S.bval==="V",jl=c=>(JOURN
   R.forEach(r=>{if(r.ym!==cur){sub();cur=r.ym;st={n:0,d:0,c:0};}for(const k of ["n","d","c"]){st[k]+=r[k];T[k]+=r[k];}const q=J[r.j]||(J[r.j]={n:0,d:0,c:0});q.n+=r.n;q.d+=r.d;q.c+=r.c;
     rows+=`<tr><td class="code">${esc(r.ym.slice(5,7)+"/"+r.ym.slice(0,4))}</td><td><b>${esc(r.j)}</b> ${esc(jl(r.j))}${Math.abs(r.d-r.c)>0.5?' <span class="pill p-bad">déséquilibré</span>':""}</td><td class="n">${r.n}</td><td class="n">${fm(r.d)}</td><td class="n">${fm(r.c)}</td></tr>`;});sub();
   const recap=Object.keys(J).sort().map(j=>`<tr><td class="code">${esc(j)}</td><td>${esc(jl(j))}</td><td class="n">${J[j].n}</td><td class="n">${fm(J[j].d)}</td><td class="n">${fm(J[j].c)}</td></tr>`).join("");
-  return head("Journal centralisateur",`Total des mouvements de chaque journal, mois par mois, du ${dfr(from)} au ${dfr(to)}. Le total général doit être égal aux mouvements de la balance générale.`,`<button class="btn" id="bal_print">Imprimer</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
+  return head("Journal centralisateur",`Total des mouvements de chaque journal, mois par mois, du ${dfr(from)} au ${dfr(to)}. Le total général doit être égal aux mouvements de la balance générale.`,`<button class="btn pri" id="bal_print">Imprimer / PDF</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
   `<div class="panel row" style="margin-bottom:16px"><label class="f" for="bf">Du<input type="date" id="bf" value="${from}"></label><label class="f" for="bt">Au<input type="date" id="bt" value="${to}"></label>
    <label class="f" for="bmode">Balance<select id="bmode"><option value="">Générale</option><option value="T">Auxiliaire des tiers</option><option value="C" selected>Journal centralisateur</option><option value="V">Déclaration de TVA</option></select></label>
    <label class="f" for="bval">Écritures<select id="bval"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label></div>
-  <div id="etatdoc"><div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · Journal centralisateur du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
+  <div id="etatdoc">${prHead("Journal centralisateur",`Du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA`)}<div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · Journal centralisateur du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
   <div class="tw"><table><thead><tr><th>Mois</th><th>Journal</th><th class="n">Pièces</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>${rows}
    <tr class="tot" style="font-weight:700"><td></td><td>TOTAL GÉNÉRAL</td><td class="n">${T.n}</td><td class="n">${fm(T.d)}</td><td class="n">${fm(T.c)}</td></tr></tbody></table></div>
   ${R.length?`<h3 style="margin:18px 0 6px">Récapitulatif par journal</h3><div class="tw"><table><thead><tr><th>Journal</th><th>Intitulé</th><th class="n">Pièces</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>${recap}<tr class="tot" style="font-weight:700"><td></td><td>TOTAL</td><td class="n">${T.n}</td><td class="n">${fm(T.d)}</td><td class="n">${fm(T.c)}</td></tr></tbody></table></div>`:`<div class="empty">Aucune pièce sur la période.</div>`}</div>`;}
@@ -603,12 +626,12 @@ function tvaData(){const from=S.bf||`${S.ex}-01-01`,to=S.bt||`${S.ex}-12-31`,vo=
   return {from,to,R,D:Object.values(D).sort((a,b)=>a.c.localeCompare(b.c)),retC};}
 function vTva(){const {from,to,R,D,retC}=tvaData(),vo=S.bval==="V",T=k=>R.reduce((s,r)=>s+r[k],0);
   const c=v=>`<td class="n">${fm0(v)}</td>`;
-  return head("Déclaration de TVA",`TVA collectée, TVA déductible et TVA nette due, mois par mois, du ${dfr(from)} au ${dfr(to)}. Montants à reporter sur la déclaration mensuelle de TVA (e-services DGI). Les pièces de liquidation de la TVA (comptes 4441 et 4449) ne sont pas reprises.`,`<button class="btn" id="bal_print">Imprimer</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
+  return head("Déclaration de TVA",`TVA collectée, TVA déductible et TVA nette due, mois par mois, du ${dfr(from)} au ${dfr(to)}. Montants à reporter sur la déclaration mensuelle de TVA (e-services DGI). Les pièces de liquidation de la TVA (comptes 4441 et 4449) ne sont pas reprises.`,`<button class="btn pri" id="bal_print">Imprimer / PDF</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
   `<div class="panel row" style="margin-bottom:16px"><label class="f" for="bf">Du<input type="date" id="bf" value="${from}"></label><label class="f" for="bt">Au<input type="date" id="bt" value="${to}"></label>
    <label class="f" for="bmode">Balance<select id="bmode"><option value="">Générale</option><option value="T">Auxiliaire des tiers</option><option value="C">Journal centralisateur</option><option value="V" selected>Déclaration de TVA</option></select></label>
    <label class="f" for="bval">Écritures<select id="bval"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label></div>
   ${retC?`<div class="msg warn" style="margin-bottom:12px">${fm0(retC)} FCFA ont été portés au crédit de comptes de TVA récupérable (445) sur la période. S'il s'agit de retenues de TVA opérées sur les paiements aux fournisseurs, elles constituent une dette envers l'État (compte 4478) et ne doivent pas réduire la TVA déductible. Vérifiez ces écritures avant de déclarer.</div>`:""}
-  <div id="etatdoc"><div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · Déclaration de TVA du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
+  <div id="etatdoc">${prHead("Déclaration de TVA",`Du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA`)}<div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · Déclaration de TVA du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
   <div class="tw"><table><thead><tr><th>Mois</th><th class="n">Chiffre d'affaires HT (70)</th><th class="n">TVA collectée (443)</th><th class="n">TVA déductible sur immobilisations (4451)</th><th class="n">TVA déductible sur biens et services (445)</th><th class="n">Crédit du mois précédent</th><th class="n">TVA nette à payer</th><th class="n">Crédit à reporter</th></tr></thead><tbody>
   ${R.map(r=>`<tr><td>${esc(ymLib(r.ym))}</td>${c(r.ca)}${c(r.col)}${c(r.dimm)}${c(r.dbs)}${c(r.ant)}<td class="n"><b>${fm0(r.due)}</b></td>${c(r.cred)}</tr>`).join("")}
   <tr class="tot" style="font-weight:700"><td>TOTAL</td>${c(T("ca"))}${c(T("col"))}${c(T("dimm"))}${c(T("dbs"))}<td></td>${c(T("due"))}<td class="n">${fm0(R.length?R[R.length-1].cred:0)}</td></tr></tbody></table></div>
@@ -618,19 +641,19 @@ function vBalance(){if(S.bmode==="C")return vCentral();if(S.bmode==="V")return v
   const row=r=>r.k==="t"?`<tr class="tot" style="${r.len===1?"font-weight:700;background:var(--soft,#eef4f1)":"font-size:12px"}"><td class="code">${esc(r.c)}</td><td style="padding-left:${(r.len===1?0:Math.min(r.len,4))*6}px">Total ${r.len===1?"classe ":""}${esc(r.c)}${r.l?" · "+esc(r.l):""}</td>${nb(r.v)}</tr>`
     :`<tr class="${r.grp?"":"click"}" ${r.grp?"":`data-gl="${esc(r.c)}"`}><td class="code">${esc(r.c)}</td><td>${esc(r.l||"")}</td>${nb(r.v)}</tr>`;
   const aux=S.bmode==="T",titre=aux?"Balance auxiliaire des tiers":"Balance générale";
-  return head(titre,aux?`Solde de chaque fournisseur, client, membre du personnel ou organisme, du ${dfr(from)} au ${dfr(to)}, avec un total par compte collectif. Le total d'un compte collectif doit être égal à son solde dans la balance générale.`:`Balance à six colonnes, du ${dfr(from)} au ${dfr(to)}, avec les totaux par compte de regroupement et par classe (SYSCOHADA révisé).`,`<button class="btn" id="bal_print">Imprimer</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
+  return head(titre,aux?`Solde de chaque fournisseur, client, membre du personnel ou organisme, du ${dfr(from)} au ${dfr(to)}, avec un total par compte collectif. Le total d'un compte collectif doit être égal à son solde dans la balance générale.`:`Balance à six colonnes, du ${dfr(from)} au ${dfr(to)}, avec les totaux par compte de regroupement et par classe (SYSCOHADA révisé).`,`<button class="btn pri" id="bal_print">Imprimer / PDF</button><button class="btn" id="xbal">Exporter (CSV)</button>`)+
   `<div class="panel row" style="margin-bottom:16px"><label class="f" for="bf">Du<input type="date" id="bf" value="${from}"></label><label class="f" for="bt">Au<input type="date" id="bt" value="${to}"></label>
    <label class="f" for="bmode">Balance<select id="bmode"><option value="" ${aux?"":"selected"}>Générale</option><option value="T" ${aux?"selected":""}>Auxiliaire des tiers</option><option value="C">Journal centralisateur</option><option value="V">Déclaration de TVA</option></select></label>
    ${aux?"":`<label class="f" for="bniv">Niveau<select id="bniv">${BAL_NIV.map(([v,l])=>`<option value="${v}" ${v===lv?"selected":""}>${l}</option>`).join("")}</select></label>`}
    <label class="f" for="bval">Écritures<select id="bval"><option value="" ${vo?"":"selected"}>Validées et brouillard</option><option value="V" ${vo?"selected":""}>Validées seulement</option></select></label>
    ${aux?"":`<label class="row" for="ball" style="flex:1 1 220px;align-items:center;gap:6px"><input type="checkbox" id="ball" style="width:auto" ${S.ball?"checked":""}> Afficher aussi les comptes sans mouvement</label>
    <span class="pill ${ok?"p-ok":"p-bad"}">${ok?"Balance équilibrée":"Balance déséquilibrée"}</span>`}</div>
-  <div id="etatdoc"><div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · ${titre} du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
+  <div id="etatdoc">${prHead(titre,`Du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"}${aux?"":` · ${(BAL_NIV.find(n=>n[0]===lv)||[,""])[1].toLowerCase()}`} · montants en FCFA`)}<div class="bt-ptitle" style="margin-bottom:6px"><b>BENIN TOURS S.A.</b> · ${titre} du ${dfr(from)} au ${dfr(to)} · ${vo?"écritures validées seulement":"écritures validées et en brouillard"} · montants en FCFA</div>
   <div class="tw"><table><thead><tr><th rowspan="2">Compte</th><th rowspan="2">Intitulé</th><th colspan="2" style="text-align:center">Soldes au ${dfr(dayBefore(from))}</th><th colspan="2" style="text-align:center">Mouvements de la période</th><th colspan="2" style="text-align:center">Soldes au ${dfr(to)}</th></tr>
    <tr><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Débit</th><th class="n">Crédit</th><th class="n">Débit</th><th class="n">Crédit</th></tr></thead><tbody>
   ${out.map(row).join("")}
-  <tr class="tot" style="font-weight:700"><td></td><td>${aux?"TOTAL DES TIERS":"TOTAL GÉNÉRAL"}</td>${nb(T)}</tr></tbody></table></div></div>
-  ${out.length?"":`<div class="empty">${aux?"Aucun tiers mouvementé sur la période.":"Aucun compte mouvementé sur la période."}</div>`}`;}
+  <tr class="tot" style="font-weight:700"><td></td><td>${aux?"TOTAL DES TIERS":"TOTAL GÉNÉRAL"}</td>${nb(T)}</tr></tbody></table></div>
+  ${out.length?"":`<div class="empty">${aux?"Aucun tiers mouvementé sur la période.":"Aucun compte mouvementé sur la période."}</div>`}${aux?"":`<div class="bt-phead" style="font-size:8.5pt;margin-top:6px">${ok?"Balance équilibrée.":"Attention : balance déséquilibrée."}</div>`}${prFoot()}</div>`;}
 function xBal(){if(S.bmode==="V"){const {from,to,R}=tvaData(),r=[["mois","ca_ht","tva_collectee","tva_deductible_immobilisations","tva_deductible_biens_services","credit_anterieur","tva_nette_a_payer","credit_a_reporter"]];R.forEach(x=>r.push([x.ym,nfx(x.ca),nfx(x.col),nfx(x.dimm),nfx(x.dbs),nfx(x.ant),nfx(x.due),nfx(x.cred)]));return dl(`BT_TVA_${from}_${to}.csv`,r);}
   if(S.bmode==="C"){const {from,to,R}=centralData(),r=[["mois","journal","pieces","debit","credit"]];R.forEach(x=>r.push([x.ym,x.j,x.n,nfx(x.d),nfx(x.c)]));return dl(`BT_centralisateur_${from}_${to}${S.bval==="V"?"_validees":""}.csv`,r);}
   const {from,to,out,T}=balLignes(),r=[["type","compte","intitule","solde_ouverture_debit","solde_ouverture_credit","mouvement_debit","mouvement_credit","solde_cloture_debit","solde_cloture_credit"]];
@@ -4130,7 +4153,7 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   const m=$("#main"),on=(sel,ev,fn)=>{const e=m.querySelector(sel);if(e)e.addEventListener(ev,fn);};
   bindAcc(m,on);if(S.view==="cloture")bindClot(m,on);if(S.view==="roles")bindRoles(m,on);if(S.view==="lettrage")bindLettrage(m,on);if(S.view==="etats")bindEtats(m,on);if(S.view==="immo")bindImmo(m,on);applyGates(m);
   {const sb=$("#sb_bk");if(sb){sb.style.display=can("sauvegarde")?"":"none";if(!sb.dataset.b){sb.dataset.b="1";sb.addEventListener("click",()=>bkRun("json"));}}}
-  m.querySelectorAll("[data-gl]").forEach(e=>e.addEventListener("click",()=>{S.glc=e.dataset.gl;location.hash="grand-livre";}));
+  m.querySelectorAll("[data-gl]").forEach(e=>e.addEventListener("click",()=>{S.glc=e.dataset.gl;S.glc2="";location.hash="grand-livre";}));
   m.querySelectorAll("[data-open]").forEach(e=>e.addEventListener("click",()=>{const [j,id]=e.dataset.open.split("|");S.jr=j;const p=(S.pieces[j]||[]).find(x=>x.id===id);if(p)S.edit=JSON.parse(JSON.stringify(p));if(S.view==="saisie")render();else location.hash="saisie";}));
   // saisie
   m.querySelectorAll("[data-jr]").forEach(e=>e.addEventListener("click",()=>{S.jr=e.dataset.jr;S.edit=null;render();}));
@@ -4173,11 +4196,11 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
       try{await S.db.collection("pieces").doc(S.edit.id).delete();toast("Pièce supprimée");S.edit=null;render();}catch(x){toast("Suppression refusée");}});
   }
   // GL & balance
-  ["glc","glf","glt"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));
+  ["glc","glc2","glf","glt","glv"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value.trim();force();}));on("#gl_print","click",()=>printNow("landscape"));
   ["bf","bt"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));
   on("#ball","change",e=>{S.ball=e.target.checked;force();});
   ["bniv","bval","bmode"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));on("#bal_print","click",()=>printNow("landscape"));
-  on("#xgl","click",()=>{const r=[["date","journal","piece","ref","libelle","tiers","debit","credit"]];allLines().filter(l=>l.compte===S.glc).forEach(l=>r.push([l.date,l.journal,l.numero,l.ref,l.libelle,l.tiers,nfx(l.debit),nfx(l.credit)]));dl(`BT_grand_livre_${S.glc}_${S.ex}.csv`,r);});
+  on("#xgl","click",xGL);
   on("#xbal","click",xBal);on("#xbal2","click",xBal);on("#xbud","click",xBud);on("#xbud2","click",xBud);on("#xecr","click",xEcr);
   on("#xeng","click",()=>{const r=[["numero","date","exercice","ligne","beneficiaire","objet","reference","passation","engage","liquide","paye","statut"]];S.eng.forEach(e=>{const i=engInfo(e);r.push([e.numero,e.date,e.exercice,e.code,e.beneficiaire,e.objet,e.ref,e.passation,nfx(e.montant),nfx(i.q),nfx(i.p),i.st]);});dl(`BT_engagements_${S.ex}.csv`,r);});
   on("#xplan","click",()=>dl("BT_plan_comptable.csv",[["code","name","account_type"]].concat(allPlan().map(p=>[p.c,p.l,p.t||""]))));
