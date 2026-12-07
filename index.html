@@ -91,6 +91,7 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu
 .toast{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;font-weight:600;z-index:20}
 .eq{font-family:var(--f-num);font-variant-numeric:tabular-nums}
 .code{font-family:var(--f-num);font-size:12px}
+mark{background:var(--warn-soft);color:inherit;border-radius:2px;padding:0 1px}th.rs-s{cursor:pointer;user-select:none}th.rs-s:hover{color:var(--accent)}
 .mobnav{display:none}
 #etatdoc td,#etatdoc th,#printzone td,#printzone th{border-bottom:0;position:static;white-space:normal;vertical-align:top}#etatdoc th,#printzone th{font-weight:bold;background:transparent}
 .trace{font-size:11.5px;color:var(--muted)}.trace b{font-weight:600;color:var(--ink)}
@@ -114,10 +115,12 @@ label.btn{display:inline-block}
     <label class="exsel" for="ex">Exercice
       <select id="ex"><option>2026</option><option>2027</option><option>2028</option></select>
     </label>
+    <input id="qs" type="search" placeholder="Rechercher une écriture… (Ctrl+K)" title="Texte, n° de pièce, compte, tiers ou montant, puis Entrée" autocomplete="off" aria-label="Recherche rapide d'écritures">
     <nav id="nav">
       <a href="#tableau" data-v="tableau">Tableau de bord</a>
       <div class="grp">Comptabilité</div>
       <a href="#saisie" data-v="saisie">Saisie des journaux</a>
+      <a href="#recherche" data-v="recherche">Recherche d'écritures</a>
       <a href="#grand-livre" data-v="grand-livre">Grand livre</a>
       <a href="#balance" data-v="balance">Balance</a>
       <a href="#lettrage" data-v="lettrage">Lettrage</a>
@@ -332,7 +335,7 @@ function subscribe(){
 $("#ex").addEventListener("change",e=>{S.ex=+e.target.value;try{localStorage.setItem("bt_ex",S.ex)}catch(x){} S.edit=null;S.engSel=null;S.misSel=null;S.misEdit=null;S.ordSel=null;S.ordEdit=null;S.pdoc=null;S.imp=null;S.bpSel=null;S.bpEdit=null;S.rapM=null;if(S.ordChk)S.ordChk.clear();if(S.db)subscribe();render();});
 
 /* ---------- routage ---------- */
-const VIEWS=["tableau","saisie","grand-livre","balance","tiers","analytique","budget","engagements","contrats","financement","operations","missions","paie","bordereaux","ordonnances","rapprochement","reprise","journal","exports","plan","cloture","roles","lettrage","etats","immo","facturation"];
+const VIEWS=["tableau","saisie","grand-livre","balance","tiers","analytique","budget","engagements","contrats","financement","operations","missions","paie","bordereaux","ordonnances","rapprochement","reprise","journal","exports","plan","cloture","roles","lettrage","etats","immo","facturation","recherche"];
 function route(){const h=location.hash.slice(1);S.view=VIEWS.includes(h)?h:"tableau";
   document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.v===S.view));render();window.scrollTo(0,0);}
 window.addEventListener("hashchange",route);
@@ -340,12 +343,13 @@ document.querySelectorAll("#nav a").forEach(a=>a.addEventListener("click",()=>{S
 let rq=0;function render(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;draw();});}
 function draw(){
   if(!S.plan.length)return;
-  const m=$("#main"),f=document.activeElement&&document.activeElement.id,v={facturation:vFact,tableau:vTableau,saisie:vSaisie,"grand-livre":vGL,balance:vBalance,tiers:vTiers,analytique:vAna,budget:vBudget,engagements:vEng,financement:vFin,operations:vOps,missions:vMis,paie:vPaie,bordereaux:vBP,ordonnances:vOrd,contrats:vCtr,rapprochement:vRap,reprise:vReprise,journal:vJournal,exports:vExports,plan:vPlan,cloture:vCloture,roles:vRoles,lettrage:vLettrage,etats:vEtats,immo:vImmo}[S.view];
+  if(S.openAfter){const {j,id}=S.openAfter,p=(S.pieces[j]||[]).find(x=>x.id===id);if(p){S.openAfter=null;S.jr=j;S.edit=JSON.parse(JSON.stringify(p));if(location.hash!=="#saisie"){location.hash="saisie";return;}}}
+  const m=$("#main"),f=document.activeElement&&document.activeElement.id,v={facturation:vFact,tableau:vTableau,saisie:vSaisie,"grand-livre":vGL,balance:vBalance,tiers:vTiers,analytique:vAna,budget:vBudget,engagements:vEng,financement:vFin,operations:vOps,missions:vMis,paie:vPaie,bordereaux:vBP,ordonnances:vOrd,contrats:vCtr,rapprochement:vRap,reprise:vReprise,journal:vJournal,exports:vExports,plan:vPlan,cloture:vCloture,roles:vRoles,lettrage:vLettrage,etats:vEtats,immo:vImmo,recherche:vRecherche}[S.view];
   // ne pas redessiner un formulaire en cours de saisie
   if(m.dataset.view===S.view+S.ex&&m.contains(document.activeElement)&&document.activeElement.matches("input,select,textarea")){refreshLive();return;}
   m.dataset.view=S.view+S.ex; m.innerHTML=v(); bind(); if(f&&document.getElementById(f))document.getElementById(f).focus();
 }
-function refreshLive(){if(S.view==="saisie")updTotals();if(S.view==="engagements")updEngCheck();if(S.view==="operations")updOpTot();if(S.view==="missions")updMisTot();if(S.view==="ordonnances")readOrd();if(S.view==="bordereaux")readBP();}
+function refreshLive(){if(S.view==="recherche")rsRefresh();if(S.view==="saisie")updTotals();if(S.view==="engagements")updEngCheck();if(S.view==="operations")updOpTot();if(S.view==="missions")updMisTot();if(S.view==="ordonnances")readOrd();if(S.view==="bordereaux")readBP();}
 function head(t,sub,act=""){return truncBanner()+`<div class="head"><div><h1>${t}</h1>${sub?`<div class="sub">${sub}</div>`:""}</div><div class="row">${act}</div></div>`;}
 function lists(){return `<datalist id="dl-cpt">${allPlan().map(p=>`<option value="${p.c}">${esc(p.l)}</option>`).join("")}</datalist>
 <datalist id="dl-tiers">${S.tiers.map(t=>`<option value="${esc(t.code)}">${esc(t.nom)}</option>`).join("")}</datalist>
@@ -546,6 +550,152 @@ function xGL(){const {a,b,C}=glData(),r=[["compte","intitule","date","journal","
   C.forEach(x=>{let run=x.rep;const lib=cptLib(x.c)||"";r.push([x.c,lib,S.glf||`${S.ex}-01-01`,"","","","Report","",x.rep>0?nfx(x.rep):"",x.rep<0?nfx(-x.rep):"",nfx(x.rep)]);
     x.P.forEach(l=>{run+=(+l.debit||0)-(+l.credit||0);r.push([x.c,lib,l.date,l.journal,l.numero,l.ref,l.libelle,l.tiers,nfx(l.debit),nfx(l.credit),nfx(run)]);});});
   dl(`BT_grand_livre_${a}${b?"_a_"+b:""}_${S.glf||S.ex}_${S.glt||""}.csv`.replace(/_\.csv$/,".csv"),r);}
+/* ---------- Recherche d'écritures : critères combinés (texte, montant, comptes, journaux, tiers, dates, lettrage, auteur, anomalies) ---------- */
+const RS0=()=>({q:"",lib:"",libOp:"c",mt:"",mt2:"",mtOp:"eq",tol:"",tolU:"F",sens:"",cible:"l",cpt:"",cptX:"",j:[],num:"",ref:"",tiers:"",from:"",to:"",st:"",let:"",user:"",bud:"",sec:"",op:"",anom:"",scope:"ex",vue:"l",sort:"date",dir:1});
+const rsN=s=>String(s??"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/[’`]/g,"'").replace(/[\s  ]+/g," ");
+/* montant saisi à la française : « 1 250 000 », « 1.250.000 », « 1250000,50 », « 125000 F » */
+function rsAmt(s){s=String(s??"").replace(/[\s  ]/g,"").replace(/(fcfa|cfa|f)$/i,"");if(!s)return null;
+  if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))s=s.replace(/\./g,"");s=s.replace(",",".");return /^-?\d+(\.\d+)?$/.test(s)?Math.abs(+s):null;}
+/* mots de la recherche libre : "expression exacte", -mot pour exclure ; les groupes de chiffres « 125 000 » restent un seul nombre */
+function rsTok(q){const T=[];String(q||"").replace(/(\d)[\s  ]+(?=\d{3}(?!\d))/g,"$1").replace(/(-?)"([^"]+)"|(\S+)/g,(m,neg,ph,w)=>{let x=ph!=null?ph:w,no=ph!=null?!!neg:false;
+    if(ph==null&&x.length>1&&x[0]==="-"&&rsAmt(x)==null){no=true;x=x.slice(1);}const a=ph==null?rsAmt(x):null;T.push({t:rsN(x),no,a});return "";});return T.filter(t=>t.t);}
+/* liste de comptes : « 401, 6052*, 601-605, !5211 » (préfixe, plage incluse, exclusion) */
+function rsCpt(spec){const I=[],X=[];String(spec||"").toUpperCase().split(/[,;\s]+/).filter(Boolean).forEach(s=>{const no=s[0]==="!";if(no)s=s.slice(1);s=s.replace(/\*+$/,"");if(!s)return;
+    const r=s.split(/\.\.|-/).filter(Boolean),f=r.length===2?(c=>glIn(c,r[0],r[1])):(c=>c.startsWith(s));(no?X:I).push(f);});
+  if(!I.length&&!X.length)return null;return c=>{c=String(c||"").toUpperCase();return (!I.length||I.some(f=>f(c)))&&!X.some(f=>f(c));};}
+function rsGlob(t,op){const n=rsN(t).trim();if(!n)return null;const g=n.split(/(\*|\?)/).map(x=>x==="*"?".*":x==="?"?".":x.replace(/[.+^${}()|[\]\\]/g,"\\$&")).join("");
+  if(op==="d")return new RegExp("^"+g);if(op==="e")return new RegExp("^"+g+"$");if(/[*?]/.test(n))return new RegExp(g);return null;}
+function rsPer(k){const t=new Date(),y=S.ex,iso=d=>d.toISOString().slice(0,10),U=(a,b,c)=>new Date(Date.UTC(a,b,c));const cy=t.getFullYear()===y?t.getMonth():11;
+  if(k==="ex")return [`${y}-01-01`,`${y}-12-31`];if(k==="m")return [iso(U(y,cy,1)),iso(U(y,cy+1,0))];if(k==="mp")return [iso(U(y,cy-1,1)),iso(U(y,cy,0))];
+  if(k==="t"){const q=Math.floor(cy/3)*3;return [iso(U(y,q,1)),iso(U(y,q+3,0))];}if(/^S[12]$/.test(k))return k==="S1"?[`${y}-01-01`,`${y}-06-30`]:[`${y}-07-01`,`${y}-12-31`];
+  if(/^T[1-4]$/.test(k)){const q=(+k[1]-1)*3;return [iso(U(y,q,1)),iso(U(y,q+3,0))];}if(/^\d+$/.test(k)){const a=new Date(Date.now()-(+k)*864e5);return [iso(a),iso(new Date())];}return ["",""];}
+const rsPieces=()=>S.rs.scope==="all"?allPieces().concat((S.piecesX||[]).filter(p=>+p.exercice!==+S.ex)):allPieces();
+const rsUid=p=>p.creePar||p.by||"";
+function rsRun(){const r=S.rs,P=rsPieces(),M=letMap(),TN={};S.tiers.forEach(t=>{TN[String(t.code)]=t.nom||"";});
+  const T=rsTok(r.q),libRe=rsGlob(r.lib,r.libOp),libW=libRe?[]:rsTok(r.lib).map(x=>x.t),cpF=rsCpt(r.cpt),cxF=rsCpt(r.cptX),J=new Set(r.j||[]),
+    a1=rsAmt(r.mt),a2=rsAmt(r.mt2),tl=rsAmt(r.tol)||0,num=rsN(r.num).trim(),ref=rsN(r.ref).trim(),ti=rsN(r.tiers).trim(),bud=rsN(r.bud).trim(),sec=rsN(r.sec).trim(),op=rsN(r.op).trim(),
+    from=r.from||"",to=r.to||"",user=r.user||"",plan=new Set(allPlan().map(p=>p.c));
+  const amtOk=v=>{if(a1==null&&!(r.mtOp==="bt"&&a2!=null))return true;const t=r.tolU==="%"?(a1||0)*tl/100:tl;
+    if(r.mtOp==="eq")return Math.abs(v-a1)<=Math.max(t,0.5);if(r.mtOp==="ge")return v>=a1-t;if(r.mtOp==="le")return v<=a1+t;if(r.mtOp==="ne")return Math.abs(v-a1)>Math.max(t,0.5);
+    if(r.mtOp==="bt"){const lo=a1==null?-Infinity:a1,hi=a2==null?Infinity:a2;return v>=Math.min(lo,hi)-t&&v<=Math.max(lo,hi)+t;}return true;};
+  const amtOn=a1!=null||(r.mtOp==="bt"&&a2!=null);
+  /* doublons possibles : même compte, même sens et même montant sur deux pièces différentes, à la même date ou avec la même référence */
+  let DUP=null;if(r.anom==="dbl"){const G={};P.forEach(p=>(p.lignes||[]).forEach((l,i)=>{const d=+l.debit||0,c=+l.credit||0,v=Math.round(d||c);if(!v)return;
+      [`${l.compte}|${d?"D":"C"}|${v}|${p.date}`,p.ref?`${l.compte}|${d?"D":"C"}|${v}|R${rsN(p.ref)}`:""].filter(Boolean).forEach(k=>(G[k]=G[k]||[]).push(p.id+"|"+i));}));
+    DUP=new Set();Object.values(G).forEach(A=>{if(new Set(A.map(k=>k.split("|")[0])).size>1)A.forEach(k=>DUP.add(k));});}
+  const R=[];
+  for(const p of P){if(J.size&&!J.has(p.journal))continue;if(from&&p.date<from)continue;if(to&&p.date>to)continue;
+    if(r.st&&(r.st==="Validée")!==(p.statut==="Validée"))continue;if(num&&!rsN(p.numero).includes(num))continue;if(ref&&!rsN(p.ref).includes(ref))continue;
+    if(user&&![rsUid(p),p.modifiePar,p.validePar].includes(user))continue;const L=p.lignes||[];if(cxF&&!L.some(l=>cxF(l.compte)))continue;
+    const tD=L.reduce((s,l)=>s+(+l.debit||0),0),tC=L.reduce((s,l)=>s+(+l.credit||0),0);
+    if(r.anom==="deseq"&&Math.abs(tD-tC)<=0.5)continue;if(r.cible==="p"&&amtOn&&!amtOk(tD))continue;
+    const pTxt=rsN([p.numero,p.ref,p.journal,p.ordonnance,p.facture,p.paie].join(" "));
+    L.forEach((l,i)=>{const k=p.id+"|"+i,d=+l.debit||0,c=+l.credit||0,cpt=String(l.compte||"");
+      if(cpF&&!cpF(cpt))return;if(r.sens==="d"&&!d)return;if(r.sens==="c"&&!c)return;
+      if(r.cible!=="p"&&amtOn&&!amtOk(r.sens==="c"?c:r.sens==="d"?d:(d||c)))return;
+      if(ti&&!(rsN(l.tiers)===ti||rsN(l.tiers).includes(ti)||rsN(TN[l.tiers]).includes(ti)))return;
+      if(bud&&!rsN(l.codeBudget).startsWith(bud))return;if(sec&&!rsN(l.section).startsWith(sec))return;if(op&&!rsN(l.operation).startsWith(op))return;
+      const lb=rsN(l.libelle);if(libRe){if(!libRe.test(lb))return;}else if(libW.length){const has=libW.every(w=>lb.includes(w));if(r.libOp==="n"?has:!has)return;}
+      const lt=+p.exercice===+S.ex||!p.exercice?M[k]:null;
+      if(r.let==="L"&&!lt)return;if(r.let==="N"&&(lt||!isLet(cpt)))return;
+      if(r.anom==="inc"&&plan.has(cpt))return;if(r.anom==="dbl"&&!DUP.has(k))return;if(r.anom==="notiers"&&!(isLet(cpt)&&!l.tiers))return;
+      if(r.anom==="nobud"&&!(isBudg(cpt)&&!l.codeBudget))return;if(r.anom==="nosec"&&!(isAna(cpt)&&!l.section))return;
+      if(T.length){const hay=pTxt+" "+rsN([l.libelle,cpt,cptLib(cpt),l.tiers,TN[l.tiers],l.codeBudget,l.section,l.operation,l.engagement].join(" "));
+        const ok=T.every(t=>{const m=hay.includes(t.t)||(t.a!=null&&(Math.abs(d-t.a)<=0.5||Math.abs(c-t.a)<=0.5||Math.abs(tD-t.a)<=0.5));return t.no?!m:m;});if(!ok)return;}
+      R.push({p,l,i,k,d,c,cpt,tD,tC,lt:lt?lt.code:"",ex:+p.exercice||S.ex});});}
+  const dir=r.dir||1,key={date:x=>x.p.date+x.p.numero,journal:x=>x.p.journal+x.p.date,numero:x=>x.p.numero,compte:x=>x.cpt+x.p.date,libelle:x=>rsN(x.l.libelle),tiers:x=>rsN(x.l.tiers)+x.p.date,
+    debit:x=>x.d,credit:x=>x.c,montant:x=>r.vue==="p"?x.tD:(x.d||x.c),statut:x=>(x.p.statut||"")+x.p.date,user:x=>nm(rsUid(x.p))}[r.sort]||(x=>x.p.date);
+  R.sort((a,b)=>{const u=key(a),v=key(b);return (typeof u==="number"?u-v:String(u).localeCompare(String(v)))*dir||(a.p.date+a.p.numero+a.i).localeCompare(b.p.date+b.p.numero+b.i);});
+  return {R,hl:T.filter(t=>!t.no).map(t=>t.t).concat(libW)};}
+/* surlignage des mots trouvés, sans tenir compte des accents ni des majuscules */
+function rsHl(s,W){s=String(s??"");if(!W.length||!s)return esc(s);const ch=[...s],idx=[];let ns="";ch.forEach((c,i)=>{const x=rsN(c);for(let q=0;q<x.length;q++)idx.push(i);ns+=x;});
+  const mk=new Array(ch.length).fill(false);W.forEach(t=>{if(!t)return;let p=ns.indexOf(t);while(p>=0){for(let q=p;q<p+t.length;q++)mk[idx[q]]=true;p=ns.indexOf(t,p+t.length);}});
+  let o="",on=false;ch.forEach((c,i)=>{if(mk[i]!==on){o+=on?"</mark>":"<mark>";on=mk[i];}o+=esc(c);});return o+(on?"</mark>":"");}
+function rsDesc(){const r=S.rs,D=[],A=(l,v)=>{if(v)D.push(`${l} ${v}`);};A("Texte :",r.q&&`« ${r.q} »`);A("Libellé",r.lib&&`${{c:"contient",d:"commence par",e:"égal à",n:"ne contient pas"}[r.libOp]} « ${r.lib} »`);
+  if(r.mt||r.mt2)D.push(`Montant ${r.cible==="p"?"de la pièce ":""}${{eq:"égal à",ge:"au moins",le:"au plus",ne:"différent de",bt:"entre"}[r.mtOp]} ${r.mt}${r.mtOp==="bt"?" et "+r.mt2:""}${r.tol?` (± ${r.tol}${r.tolU==="%"?" %":" F"})`:""}${r.sens?r.sens==="d"?" au débit":" au crédit":""}`);
+  A("Comptes",r.cpt);A("Pièces contenant le compte",r.cptX);A("Journaux",(r.j||[]).join(", "));A("N° de pièce",r.num);A("Réf.",r.ref);A("Tiers",r.tiers);
+  if(r.from||r.to)D.push(`Du ${dfr(r.from)||"début"} au ${dfr(r.to)||"fin"}`);A("Statut",r.st);A("",r.let==="L"?"Lignes lettrées":r.let==="N"?"Lignes non lettrées":"");
+  A("Saisi par",r.user&&nm(r.user));A("Ligne PTA",r.bud);A("Section",r.sec);A("Opération",r.op);A("Contrôle :",r.anom&&RS_ANOM.find(x=>x[0]===r.anom)[1]);
+  return (D.join(" · ")||"Toutes les écritures")+(r.scope==="all"?" · tous les exercices":` · exercice ${S.ex}`);}
+const RS_ANOM=[["","Aucun"],["dbl","Doublons possibles (même compte, sens et montant, même date ou même réf.)"],["deseq","Pièces déséquilibrées"],["inc","Comptes absents du plan"],["notiers","Compte de tiers sans code tiers"],["nobud","Charge budgétaire sans ligne PTA"],["nosec","Charge ou produit sans section analytique"]];
+const RS_MAX=300;
+function rsResults(all){const r=S.rs,{R,hl}=rsRun(),M=all?Infinity:(S.rsMax||RS_MAX),th=(k,t,n)=>`<th class="${n?"n ":""}rs-s" data-rss="${k}">${t}${r.sort===k?(r.dir>0?" ▲":" ▼"):""}</th>`;
+  const tD=R.reduce((s,x)=>s+x.d,0),tC=R.reduce((s,x)=>s+x.c,0),np=new Set(R.map(x=>x.p.id)).size,ex=r.scope==="all";
+  const kpi=`<div class="row rs-k" style="margin-bottom:10px;gap:18px"><div><b class="eq">${fm0(R.length)}</b> ligne(s) dans <b class="eq">${fm0(np)}</b> pièce(s)</div>
+    <div>Débit <b class="eq">${fm0(tD)}</b></div><div>Crédit <b class="eq">${fm0(tC)}</b></div><div>Solde <b class="eq">${fm0(Math.abs(tD-tC))}</b> ${sens(tD-tC)}</div></div>`;
+  let body;
+  if(r.vue==="p"){const G=new Map();R.forEach(x=>{const g=G.get(x.p.id)||{p:x.p,x,L:[]};g.L.push(x);G.set(x.p.id,g);});const A=[...G.values()];
+    body=`<div class="tw"><table><thead><tr>${th("date","Date")}${th("journal","Journal")}${th("numero","Pièce")}<th>Réf.</th>${th("libelle","Libellé")}<th>Comptes touchés</th>${th("montant","Montant de la pièce",1)}${th("statut","Statut")}${th("user","Saisi par")}</tr></thead><tbody>
+    ${A.slice(0,M).map(g=>{const p=g.p,lib=(p.lignes||[]).map(l=>l.libelle).find(Boolean)||"";return `<tr class="click" data-rso="${esc(p.journal)}|${esc(p.id)}|${+p.exercice||S.ex}"><td>${dfr(p.date)}</td><td>${esc(p.journal)}</td><td class="code">${esc(p.numero)}</td><td>${rsHl(p.ref,hl)}</td><td>${rsHl(lib,hl)}</td>
+      <td class="code">${[...new Set(g.L.map(x=>x.cpt))].map(c=>rsHl(c,hl)).join(", ")}<span class="muted"> (${g.L.length}/${(p.lignes||[]).length} lignes)</span></td><td class="n">${fm(g.x.tD)}${Math.abs(g.x.tD-g.x.tC)>0.5?` <span class="pill p-bad">écart ${fm0(g.x.tD-g.x.tC)}</span>`:""}</td>
+      <td>${p.statut==="Validée"?'<span class="pill p-ok">Validée</span>':'<span class="pill p-n">Brouillard</span>'}</td><td>${esc(nm(rsUid(p)))}</td></tr>`;}).join("")}
+    </tbody></table></div>`;if(A.length>M)body+=`<div class="row" style="margin-top:8px"><span class="muted">${fm0(M)} pièces affichées sur ${fm0(A.length)}.</span><button class="btn sm" id="rs_more">Afficher ${RS_MAX} de plus</button><button class="btn sm" id="rs_allr">Tout afficher</button></div>`;}
+  else{body=`<div class="tw"><table><thead><tr>${ex?"<th>Ex.</th>":""}${th("date","Date")}${th("journal","Jnl")}${th("numero","Pièce")}<th>Réf.</th>${th("compte","Compte")}${th("libelle","Libellé")}${th("tiers","Tiers")}${th("debit","Débit",1)}${th("credit","Crédit",1)}<th title="Code de lettrage">Let.</th>${th("statut","Statut")}${th("user","Saisi par")}</tr></thead><tbody>
+    ${R.slice(0,M).map(x=>{const p=x.p,l=x.l;return `<tr class="click" data-rso="${esc(p.journal)}|${esc(p.id)}|${x.ex}" title="${esc(cptLib(x.cpt))}${l.codeBudget?" · PTA "+esc(l.codeBudget):""}${l.section?" · section "+esc(l.section):""}">${ex?`<td>${x.ex}</td>`:""}<td>${dfr(p.date)}</td><td>${esc(p.journal)}</td><td class="code">${rsHl(p.numero,hl)}</td><td>${rsHl(p.ref,hl)}</td>
+      <td class="code">${rsHl(x.cpt,hl)}</td><td>${rsHl(l.libelle,hl)}</td><td>${rsHl(l.tiers,hl)}</td><td class="n">${fm(x.d)}</td><td class="n">${fm(x.c)}</td><td class="code">${esc(x.lt)}</td>
+      <td>${p.statut==="Validée"?'<span class="pill p-ok">V</span>':'<span class="pill p-n" title="Brouillard">B</span>'}</td><td class="muted">${esc(nm(rsUid(p)))}</td></tr>`;}).join("")}
+    ${R.length?`<tr class="tot"><td colspan="${ex?8:7}">Total des ${fm0(R.length)} lignes trouvées</td><td class="n">${fm(tD)}</td><td class="n">${fm(tC)}</td><td colspan="3"></td></tr>`:""}</tbody></table></div>`;
+    if(R.length>M)body+=`<div class="row" style="margin-top:8px"><span class="muted">${fm0(M)} lignes affichées sur ${fm0(R.length)} (les totaux portent sur toutes les lignes).</span><button class="btn sm" id="rs_more">Afficher ${RS_MAX} de plus</button><button class="btn sm" id="rs_allr">Tout afficher</button></div>`;}
+  return `<div id="etatdoc">${prHead("Recherche d'écritures",rsDesc()+" · montants en FCFA")}${kpi}${R.length?body:`<div class="empty">Aucune écriture ne correspond à ces critères.${S.rs.scope!=="all"?" Essayez « Tous les exercices », ou élargissez la période.":""}</div>`}${prFoot()}</div>`;}
+let rsT=0;function rsRefresh(now){clearTimeout(rsT);const go=()=>{const e=$("#rs_res");if(e)e.innerHTML=rsResults();};if(now)go();else rsT=setTimeout(go,140);}
+function rsFavs(){try{return JSON.parse(localStorage.getItem("bt_rs_fav")||"[]");}catch(e){return [];}}
+function rsFavSet(F){try{localStorage.setItem("bt_rs_fav",JSON.stringify(F));}catch(e){}}
+function vRecherche(){if(!S.rs)S.rs=RS0();const r=S.rs,o=(v,t,cur)=>`<option value="${esc(v)}" ${String(cur)===String(v)?"selected":""}>${esc(t)}</option>`,
+    U=[...new Set(rsPieces().flatMap(p=>[rsUid(p),p.modifiePar,p.validePar]).filter(Boolean))].map(u=>[u,nm(u)]).sort((a,b)=>a[1].localeCompare(b[1])),F=rsFavs(),inp=(k,lab,ph,x="",cls="")=>`<label class="f" for="rs_${k}" ${x}>${lab}<input id="rs_${k}" data-rs="${k}" value="${esc(r[k]||"")}" placeholder="${esc(ph||"")}" ${cls} autocomplete="off"></label>`;
+  return head("Recherche d'écritures","Combinez autant de critères que nécessaire : les résultats se mettent à jour pendant la frappe. La recherche ignore les accents et les majuscules. Cliquez sur une ligne pour ouvrir la pièce.",
+    `<button class="btn" id="rs_reset">Effacer les critères</button><button class="btn pri" id="rs_print">Imprimer / PDF</button><button class="btn" id="rs_csv">Exporter (CSV)</button>`)+lists()+
+  `<div class="panel stack" style="margin-bottom:14px;gap:12px">
+   <div class="row">${inp("q","Recherche libre : libellé, pièce, réf., compte, tiers, montant…",'ex. loyer 125000   « carte visa »   -annulé',`style="flex:3 1 340px"`)}
+    <label class="f" for="rs_scope" style="flex:0 1 170px">Exercices<select id="rs_scope" data-rs="scope">${o("ex","Exercice "+S.ex,r.scope)}${o("all","Tous les exercices",r.scope)}</select></label>
+    <label class="f" for="rs_vue" style="flex:0 1 150px">Afficher<select id="rs_vue" data-rs="vue">${o("l","Les lignes",r.vue)}${o("p","Les pièces",r.vue)}</select></label></div>
+   <div class="row"><label class="f" for="rs_mtOp" style="flex:0 1 150px">Montant<select id="rs_mtOp" data-rs="mtOp">${o("eq","égal à",r.mtOp)}${o("bt","entre",r.mtOp)}${o("ge","au moins (≥)",r.mtOp)}${o("le","au plus (≤)",r.mtOp)}${o("ne","différent de",r.mtOp)}</select></label>
+    ${inp("mt",`<span id="rs_mtl">${r.mtOp==="bt"?"De":"Valeur"}</span>`,"ex. 1 250 000",`style="flex:1 1 130px"`,'class="num" inputmode="decimal"')}
+    <label class="f" for="rs_mt2" style="flex:1 1 130px;${r.mtOp==="bt"?"":"display:none"}" id="rs_mt2l">À<input id="rs_mt2" data-rs="mt2" class="num" inputmode="decimal" value="${esc(r.mt2)}" autocomplete="off"></label>
+    ${inp("tol","Tolérance ±","0",`style="flex:0 1 100px"`,'class="num" inputmode="decimal"')}
+    <label class="f" for="rs_tolU" style="flex:0 1 80px">Unité<select id="rs_tolU" data-rs="tolU">${o("F","FCFA",r.tolU)}${o("%","%",r.tolU)}</select></label>
+    <label class="f" for="rs_sens" style="flex:0 1 130px">Sens<select id="rs_sens" data-rs="sens">${o("","Débit ou crédit",r.sens)}${o("d","Débit",r.sens)}${o("c","Crédit",r.sens)}</select></label>
+    <label class="f" for="rs_cible" style="flex:0 1 170px">Le montant porte sur<select id="rs_cible" data-rs="cible">${o("l","la ligne",r.cible)}${o("p","le total de la pièce",r.cible)}</select></label></div>
+   <div class="row"><label class="f" for="rs_libOp" style="flex:0 1 150px">Libellé<select id="rs_libOp" data-rs="libOp">${o("c","contient",r.libOp)}${o("d","commence par",r.libOp)}${o("e","est exactement",r.libOp)}${o("n","ne contient pas",r.libOp)}</select></label>
+    ${inp("lib","Texte du libellé","ex. salaire oct*  (* = n'importe quels caractères)",`style="flex:2 1 220px"`)}
+    ${inp("cpt","Comptes","ex. 401, 6052*, 601-605, !5211",`style="flex:1 1 180px"`,'list="dl-cpt"')}
+    ${inp("cptX","Pièces mouvementant aussi","ex. 5211 (contrepartie banque)",`style="flex:1 1 180px"`,'list="dl-cpt"')}
+    ${inp("tiers","Tiers (code ou nom)","",`style="flex:1 1 150px"`,'list="dl-tiers"')}</div>
+   <div class="row">${inp("num","N° de pièce","ex. BQ1-2026-00",`style="flex:1 1 140px"`)}${inp("ref","Référence / n° de facture","",`style="flex:1 1 140px"`)}
+    <label class="f" for="rs_per" style="flex:0 1 160px">Période<select id="rs_per"><option value="">Choisir…</option>${[["ex","Tout l'exercice"],["m","Mois en cours"],["mp","Mois précédent"],["t","Trimestre en cours"],["T1","1er trimestre"],["T2","2e trimestre"],["T3","3e trimestre"],["T4","4e trimestre"],["S1","1er semestre"],["S2","2e semestre"],["7","7 derniers jours"],["30","30 derniers jours"]].map(([v,t])=>o(v,t,"")).join("")}</select></label>
+    <label class="f" for="rs_from" style="flex:0 1 150px">Du<input type="date" id="rs_from" data-rs="from" value="${esc(r.from)}"></label><label class="f" for="rs_to" style="flex:0 1 150px">Au<input type="date" id="rs_to" data-rs="to" value="${esc(r.to)}"></label>
+    <label class="f" for="rs_st" style="flex:0 1 150px">Statut<select id="rs_st" data-rs="st">${o("","Tous",r.st)}${o("Brouillard","Brouillard",r.st)}${o("Validée","Validées",r.st)}</select></label>
+    <label class="f" for="rs_let" style="flex:0 1 150px">Lettrage<select id="rs_let" data-rs="let">${o("","Tous",r.let)}${o("L","Lettrées",r.let)}${o("N","Non lettrées",r.let)}</select></label></div>
+   <details ${r.user||r.bud||r.sec||r.op||r.anom||(r.j||[]).length?"open":""}><summary style="cursor:pointer;font-weight:600">Plus de critères : journaux, auteur, budget, analytique, contrôles</summary>
+    <div class="row" style="margin-top:10px">${JOURNAUX.map(j=>`<label style="display:flex;gap:4px;align-items:center;font-size:13px"><input type="checkbox" data-rsj="${esc(j.c)}" style="width:auto" ${(r.j||[]).includes(j.c)?"checked":""}>${esc(j.c)}</label>`).join("")}</div>
+    <div class="row" style="margin-top:10px"><label class="f" for="rs_user" style="flex:1 1 170px">Saisie, modifiée ou validée par<select id="rs_user" data-rs="user">${o("","Tout le monde",r.user)}${U.map(([u,n])=>o(u,n,r.user)).join("")}</select></label>
+     ${inp("bud","Ligne du PTA (code)","ex. 7.2.6",`style="flex:1 1 130px"`,'list="dl-bud"')}${inp("sec","Section analytique","",`style="flex:1 1 130px"`,'list="dl-sec"')}${inp("op","Opération","",`style="flex:1 1 130px"`,'list="dl-op"')}
+     <label class="f" for="rs_anom" style="flex:2 1 260px">Contrôles et anomalies<select id="rs_anom" data-rs="anom">${RS_ANOM.map(([v,t])=>o(v,t,r.anom)).join("")}</select></label></div></details>
+   <div class="row" style="align-items:center;gap:6px"><span class="muted" style="font-size:12px">Recherches enregistrées :</span>${F.map((f,i)=>`<span class="pill p-n" style="display:inline-flex;gap:6px;align-items:center;font-size:12px"><a href="javascript:void 0" data-rsfav="${i}" style="color:inherit">${esc(f.n)}</a><a href="javascript:void 0" data-rsfdel="${i}" title="Supprimer" style="color:inherit">×</a></span>`).join("")||'<span class="muted" style="font-size:12px">aucune</span>'}
+    <input id="rs_fn" placeholder="Nom de cette recherche" style="width:200px;margin-left:auto"><button class="btn sm" id="rs_fsave">Enregistrer</button></div></div>
+  <div id="rs_res">${rsResults()}</div>`;}
+function rsOpen(j,id,ex){if(+ex&&+ex!==+S.ex){S.openAfter={j,id};const e=$("#ex");e.value=String(ex);e.dispatchEvent(new Event("change"));toast(`Ouverture de la pièce dans l'exercice ${ex}…`);return;}
+  S.jr=j;const p=(S.pieces[j]||[]).find(x=>x.id===id);if(p)S.edit=JSON.parse(JSON.stringify(p));location.hash="saisie";}
+function rsCsv(){const {R}=rsRun(),TN={};S.tiers.forEach(t=>{TN[String(t.code)]=t.nom||"";});
+  const r=[["exercice","date","journal","piece","ref","compte","intitule_compte","libelle","tiers","nom_tiers","debit","credit","lettrage","statut","ligne_pta","section","operation","saisi_par"]];
+  R.forEach(x=>r.push([x.ex,x.p.date,x.p.journal,x.p.numero,x.p.ref||"",x.cpt,cptLib(x.cpt),x.l.libelle||"",x.l.tiers||"",TN[x.l.tiers]||"",nfx(x.d),nfx(x.c),x.lt,x.p.statut||"Brouillard",x.l.codeBudget||"",x.l.section||"",x.l.operation||"",nm(rsUid(x.p))]));
+  dl(`BT_recherche_ecritures_${new Date().toISOString().slice(0,10)}.csv`,r);}
+function bindRecherche(m,on){if(!S.rs)S.rs=RS0();
+  m.querySelectorAll("[data-rs]").forEach(e=>{const k=e.dataset.rs,ev=e.tagName==="SELECT"||e.type==="date"?"change":"input";e.addEventListener(ev,()=>{S.rs[k]=e.value;S.rsMax=RS_MAX;
+    if(k==="mtOp"){const l=$("#rs_mt2l");if(l)l.style.display=e.value==="bt"?"":"none";const t=$("#rs_mtl");if(t)t.textContent=e.value==="bt"?"De":"Valeur";}if(k==="scope"){force();return;}rsRefresh(ev==="change");});});
+  m.querySelectorAll("[data-rsj]").forEach(e=>e.addEventListener("change",()=>{const s=new Set(S.rs.j||[]);e.checked?s.add(e.dataset.rsj):s.delete(e.dataset.rsj);S.rs.j=[...s];rsRefresh(true);}));
+  on("#rs_per","change",e=>{const [a,b]=rsPer(e.target.value);S.rs.from=a;S.rs.to=b;$("#rs_from").value=a;$("#rs_to").value=b;e.target.value="";rsRefresh(true);});
+  on("#rs_reset","click",()=>{S.rs={...RS0(),scope:S.rs.scope,vue:S.rs.vue};S.rsMax=RS_MAX;force();});
+  on("#rs_csv","click",rsCsv);on("#rs_print","click",()=>{const e=$("#rs_res");e.innerHTML=rsResults(true);printNow("landscape");rsRefresh(true);});
+  on("#rs_fsave","click",()=>{const n=($("#rs_fn").value||"").trim();if(!n){toast("Donnez un nom à la recherche");$("#rs_fn").focus();return;}const F=rsFavs().filter(f=>f.n!==n);F.push({n,c:{...S.rs}});rsFavSet(F);toast(`Recherche « ${n} » enregistrée sur ce poste`);force();});
+  m.querySelectorAll("[data-rsfav]").forEach(e=>e.addEventListener("click",()=>{const f=rsFavs()[+e.dataset.rsfav];if(f){S.rs={...RS0(),...f.c};S.rsMax=RS_MAX;force();}}));
+  m.querySelectorAll("[data-rsfdel]").forEach(e=>e.addEventListener("click",()=>{const F=rsFavs();F.splice(+e.dataset.rsfdel,1);rsFavSet(F);force();}));
+  const res=$("#rs_res");if(res)res.addEventListener("click",e=>{const t=e.target.closest("[data-rss],[data-rso],#rs_more,#rs_allr");if(!t)return;
+    if(t.id==="rs_more"){S.rsMax=(S.rsMax||RS_MAX)+RS_MAX;rsRefresh(true);return;}if(t.id==="rs_allr"){S.rsMax=1e9;rsRefresh(true);return;}
+    if(t.dataset.rss){const k=t.dataset.rss;S.rs.dir=S.rs.sort===k?-(S.rs.dir||1):(["debit","credit","montant"].includes(k)?-1:1);S.rs.sort=k;rsRefresh(true);return;}
+    const [j,id,ex]=t.dataset.rso.split("|");rsOpen(j,id,ex);});}
+/* recherche rapide du menu (Ctrl+K) : ouvre la recherche d'écritures avec le texte saisi */
+(function(){const q=document.getElementById("qs");if(!q)return;q.addEventListener("keydown",e=>{if(e.key!=="Enter")return;e.preventDefault();S.rs={...RS0(),scope:(S.rs&&S.rs.scope)||"ex",q:q.value.trim()};S.rsMax=RS_MAX;q.value="";q.blur();if(location.hash==="#recherche")force();else location.hash="recherche";});
+  document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==="k"||e.key==="K")){e.preventDefault();q.focus();q.select();}});})();
 /* en-tête et pied des états comptables imprimés : logo, adresse, titre, période ; masqués à l'écran */
 function prHead(t,sub){return `<div class="bt-phead">${mxHead(esc(t),esc(sub))}</div>`;}
 function prFoot(){const u=(S.names&&S.names[S.uid])||(S.user&&S.user.email)||"";return `<div class="bt-phead" style="margin-top:14px;font-size:8.5pt"><table style="width:100%"><tr><td style="width:50%">Établi par : ${esc(u)}</td><td style="text-align:right">Visa du DAF :</td></tr><tr><td style="height:40px"></td><td></td></tr></table></div>`;}
@@ -4176,7 +4326,7 @@ function factGuard(op,id,data){if(op==="add"&&!can("facturer"))throw {code:"role
 
 function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
   const m=$("#main"),on=(sel,ev,fn)=>{const e=m.querySelector(sel);if(e)e.addEventListener(ev,fn);};
-  bindAcc(m,on);if(S.view==="cloture")bindClot(m,on);if(S.view==="roles")bindRoles(m,on);if(S.view==="lettrage")bindLettrage(m,on);if(S.view==="etats")bindEtats(m,on);if(S.view==="immo")bindImmo(m,on);applyGates(m);
+  bindAcc(m,on);if(S.view==="cloture")bindClot(m,on);if(S.view==="roles")bindRoles(m,on);if(S.view==="lettrage")bindLettrage(m,on);if(S.view==="recherche")bindRecherche(m,on);if(S.view==="etats")bindEtats(m,on);if(S.view==="immo")bindImmo(m,on);applyGates(m);
   {const sb=$("#sb_bk");if(sb){sb.style.display=can("sauvegarde")?"":"none";if(!sb.dataset.b){sb.dataset.b="1";sb.addEventListener("click",()=>bkRun("json"));}}}
   m.querySelectorAll("[data-gl]").forEach(e=>e.addEventListener("click",()=>{S.glc=e.dataset.gl;S.glc2="";location.hash="grand-livre";}));
   m.querySelectorAll("[data-open]").forEach(e=>e.addEventListener("click",()=>{const [j,id]=e.dataset.open.split("|");S.jr=j;const p=(S.pieces[j]||[]).find(x=>x.id===id);if(p)S.edit=JSON.parse(JSON.stringify(p));if(S.view==="saisie")render();else location.hash="saisie";}));

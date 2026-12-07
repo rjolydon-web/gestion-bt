@@ -271,6 +271,46 @@ try {
   ok(await pg.inputValue("#l0c") === "5711" && await pg.inputValue("#l0d") === "50000" && await pg.inputValue("#l1c") === "5211" && await pg.inputValue("#pnum") === "OD-2026-0004", "nouvelle pièce préparée depuis le modèle « Caisse mensuelle »");
   const M = await admin(async db => (await getDocs(collection(db, "modeles"))).docs.map(d => d.data()));
   ok(M.length === 1 && M[0].creePar === U.daf && M[0].journal === "OD", "modèle enregistré en base avec son auteur");
+  /* 12. recherche d'écritures : texte sans accents, montant, tolérance, comptes, doublons, vue par pièce, recherche rapide */
+  await admin(async db => {
+    await setDoc(doc(db, "tiers/sbee"), { code: "4011SBEE", nom: "Société Béninoise d'Énergie Électrique", type: "Fournisseur", compte: "4011" });
+    const Q = (id, j, n, d, ref, L) => setDoc(doc(db, "pieces/" + id), { journal: j, numero: n, date: d, ref, exercice: 2026, statut: "Brouillard", creePar: U.nelly, lignes: L });
+    await Q("s1", "ACH", "ACH-2026-0020", "2026-06-10", "FA-778", [{ compte: "62210000", libelle: "Loyer juin 2026 siège", debit: 1250000, credit: 0 }, { compte: "40110000", tiers: "4011PROP", libelle: "", debit: 0, credit: 1250000 }]);
+    await Q("s2", "BQ1", "BQ1-2026-0020", "2026-06-15", "CHQ 1234", [{ compte: "40110000", tiers: "4011PROP", libelle: "Règlement loyer juin", debit: 1250000, credit: 0 }, { compte: "5211", libelle: "Règlement loyer juin", debit: 0, credit: 1250000 }]);
+    await Q("s3", "ACH", "ACH-2026-0021", "2026-07-02", "FA-901", [{ compte: "60520000", libelle: "Électricité SBEE juillet", debit: 87500, credit: 0 }, { compte: "40110000", tiers: "4011SBEE", debit: 0, credit: 87500 }]);
+    await Q("s4", "ACH", "ACH-2026-0022", "2026-07-02", "FA-901bis", [{ compte: "60520000", libelle: "Electricite SBEE juillet", debit: 87500, credit: 0 }, { compte: "40110000", tiers: "4011SBEE", debit: 0, credit: 87500 }]);
+  });
+  await pg.goto("http://127.0.0.1:8765/#recherche");
+  await pg.waitForSelector("#rs_q");
+  const nRs = async (n, msg) => { const r = await pg.waitForFunction(n => document.querySelectorAll("#rs_res tbody tr.click").length === n, n, { timeout: 5000 }).then(() => n).catch(async () => (await pg.$$("#rs_res tbody tr.click")).length); ok(r === n, `${msg} (${r} trouvée(s), ${n} attendue(s))`); };
+  await pg.waitForFunction(() => /ACH-2026-0022/.test(document.querySelector("#rs_res").textContent), null, { timeout: 15000 });
+  await pg.fill("#rs_q", "electricite"); await nRs(2, "recherche libre « electricite » sans accent : « Électricité » et « Electricite »");
+  ok((await pg.$$("#rs_res mark")).length >= 2, "mots trouvés surlignés");
+  await pg.fill("#rs_q", "beninoise"); await nRs(2, "recherche par nom du tiers (fiche tiers)");
+  await pg.fill("#rs_q", ""); await pg.fill("#rs_mt", "1 250 000"); await nRs(4, "montant exact 1 250 000 au débit ou au crédit");
+  await pg.selectOption("#rs_sens", "c"); await nRs(2, "montant exact au crédit seulement");
+  await pg.selectOption("#rs_sens", ""); await pg.fill("#rs_mt", "87 000"); await nRs(0, "87 000 sans tolérance : rien");
+  await pg.fill("#rs_tol", "1"); await pg.selectOption("#rs_tolU", "%"); await nRs(4, "87 000 à 1 % près : les lignes de 87 500");
+  await pg.fill("#rs_tol", ""); await pg.selectOption("#rs_mtOp", "bt"); await pg.fill("#rs_mt", "80000"); await pg.fill("#rs_mt2", "100000"); await nRs(4, "montant entre 80 000 et 100 000");
+  await pg.fill("#rs_mt2", ""); await pg.selectOption("#rs_mtOp", "eq"); await pg.fill("#rs_mt", "");
+  await pg.fill("#rs_cpt", "6052*"); await nRs(2, "comptes 6052* seulement (pas 6057)");
+  await pg.fill("#rs_cpt", "40-49, !4111"); await pg.fill("#rs_q", "4011sbee"); await nRs(2, "plage de comptes 40 à 49 sauf 4111, tiers 4011SBEE");
+  await pg.fill("#rs_cpt", ""); await pg.fill("#rs_q", "loyer -règlement"); await nRs(1, "« loyer » sans « règlement »");
+  await pg.fill("#rs_q", "loyer"); await pg.selectOption("#rs_vue", "p"); await nRs(2, "vue par pièce : facture et règlement du loyer");
+  await pg.selectOption("#rs_vue", "l"); await pg.fill("#rs_q", "");
+  await pg.click("#main summary"); await pg.selectOption("#rs_anom", "dbl"); await nRs(4, "contrôle des doublons : facture SBEE saisie deux fois");
+  await pg.selectOption("#rs_anom", "");
+  await pg.fill("#rs_lib", "loyer*siege"); await nRs(1, "libellé avec joker « loyer*siege »");
+  await pg.click("#rs_res tbody tr.click");
+  await pg.waitForSelector("#pnum", { timeout: 5000 });
+  ok(await pg.inputValue("#pnum") === "ACH-2026-0020", "clic sur un résultat : la pièce ACH-2026-0020 s'ouvre en saisie");
+  await pg.goto("http://127.0.0.1:8765/#tableau"); await pg.waitForTimeout(500);
+  await pg.keyboard.press("Control+k"); await pg.keyboard.type("FA-901"); await pg.keyboard.press("Enter");
+  await pg.waitForSelector("#rs_res"); await nRs(4, "recherche rapide Ctrl+K « FA-901 » depuis le tableau de bord");
+  ok(await pg.inputValue("#rs_lib") === "", "la recherche rapide repart de critères vides");
+  const prs = await imprime("#rs_print");
+  ok(prs.n === 1 && /Recherche d'écritures/.test(prs.t) && /« FA-901 »/.test(prs.t) && /ACH-2026-0022/.test(prs.t) && /Visa du DAF/.test(prs.t), "résultats imprimés avec critères et en-tête");
+  if (process.env.SHOT5) { await pg.fill("#rs_q", "sbee"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT5, fullPage: true }); }
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
