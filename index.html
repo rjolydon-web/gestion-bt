@@ -1590,43 +1590,45 @@ function bindJournal(m,on){
 function openHist(id){let col="";for(const c of Object.keys(COL_LBL)){if(memDoc(c,id)){col=c;break;}}const d=memDoc(col,id);
   S.auId=id;S.auC=col;S.auU="";S.auA="";S.auQ="";const f=String((d&&(d.creeLe||d.createdAt))||`${S.ex}-01-01`).slice(0,10);S.auF=f<`${S.ex-1}-01-01`?`${S.ex-1}-01-01`:f;location.hash="journal";force();}
 /* ---------- rôles, droits et séparation des tâches ---------- */
-const ROLES=[["daf","DAF"],["ac","Agent comptable"],["compta","Comptable"],["budget","Contrôle budgétaire et de gestion"],["rh","Gestion du personnel"],["caisse","Caisse"],["lecture","Consultation seule"]];
+const ROLES=[["daf","DAF"],["rbfc","Responsable Budget, finance et comptabilité"],["ac","Agent comptable"],["compta","Comptable"],["budget","Contrôle budgétaire et de gestion"],["rh","Gestion du personnel"],["caisse","Caisse"],["lecture","Consultation seule"]];
 const PERMS=[
- ["saisie","Saisir et corriger les écritures en brouillard",["compta","daf"]],
- ["valider","Valider les écritures (les rendre définitives)",["ac","daf"]],
- ["tiers","Créer et modifier les tiers",["compta","daf"]],
- ["engager","Créer et modifier les engagements",["budget","daf"]],
- ["contrats","Gérer les contrats et marchés",["compta","daf"]],
+ ["saisie","Saisir et corriger les écritures en brouillard",["compta","rbfc","daf"]],
+ ["valider","Valider les écritures (les rendre définitives)",["ac","rbfc","daf"]],
+ ["tiers","Créer et modifier les tiers",["compta","rbfc","daf"]],
+ ["engager","Créer et modifier les engagements",["budget","rbfc","daf"]],
+ ["contrats","Gérer les contrats et marchés",["compta","rbfc","daf"]],
  ["suppEng","Supprimer un engagement, résilier ou rouvrir un contrat (validation N+1)",["daf"]],
- ["budgetMod","Modifier le budget, le financement et l'analytique",["budget","daf"]],
- ["operations","Gérer les opérations et leurs budgets d'exécution",["budget","daf"]],
- ["avisCG","Donner l'avis du contrôle de gestion sur un prix",["budget","daf"]],
+ ["budgetMod","Modifier le budget, le financement et l'analytique",["budget","rbfc","daf"]],
+ ["operations","Gérer les opérations et leurs budgets d'exécution",["budget","rbfc","daf"]],
+ ["avisCG","Donner l'avis du contrôle de gestion sur un prix",["budget","rbfc","daf"]],
  ["prixDG","Arrêter le prix de vente (accord de la Direction)",["daf"]],
- ["missions","Gérer les missions",["compta","rh","daf"]],
+ ["missions","Gérer les missions",["compta","rh","rbfc","daf"]],
  ["misAuth","Autoriser une mission",["daf"]],
- ["ordPrep","Préparer les ordonnances et les bordereaux",["compta","daf"]],
+ ["ordPrep","Préparer les ordonnances et les bordereaux",["compta","rbfc","daf"]],
  ["ordVisa","Viser l'ordonnance avant signature (contrôle de régularité)",["ac","daf"]],
  ["ordSign","Enregistrer la signature d'une ordonnance",["daf"]],
- ["ordEmit","Émettre le paiement et constater le débit en banque",["ac","caisse","daf"]],
+ ["ordEmit","Émettre le paiement et constater le débit en banque",["ac","caisse","rbfc","daf"]],
  ["ordAnn","Annuler une ordonnance",["daf"]],
- ["facturer","Établir les proformas et les factures, en assurer le suivi et les relances",["compta","daf"]],
- ["encaisser","Enregistrer un encaissement client sur une facture",["ac","caisse","daf"]],
+ ["facturer","Établir les proformas et les factures, en assurer le suivi et les relances",["compta","rbfc","daf"]],
+ ["encaisser","Enregistrer un encaissement client sur une facture",["ac","caisse","rbfc","daf"]],
  ["factAnn","Annuler une facture émise",["daf"]],
- ["lettrage","Lettrer et délettrer les comptes de tiers",["compta","ac","daf"]],
- ["immo","Tenir le registre des immobilisations, affecter et reprendre le matériel",["compta","daf"]],
+ ["lettrage","Lettrer et délettrer les comptes de tiers",["compta","ac","rbfc","daf"]],
+ ["immo","Tenir le registre des immobilisations, affecter et reprendre le matériel",["compta","rbfc","daf"]],
  ["immoSortie","Réformer, céder ou déclarer perdu un bien",["daf"]],
- ["rappro","Saisir le rapprochement bancaire",["compta","daf"]],
- ["rapproVal","Valider ou rouvrir un rapprochement",["ac","daf"]],
+ ["rappro","Saisir le rapprochement bancaire",["compta","rbfc","daf"]],
+ ["rapproVal","Valider ou rouvrir un rapprochement",["ac","rbfc","daf"]],
  ["personnel","Gérer le registre du personnel",["daf"]],
- ["paiePrep","Préparer la paie du mois",["compta","daf"]],
+ ["paiePrep","Préparer la paie du mois",["compta","rbfc","daf"]],
  ["paieVal","Valider ou rouvrir la paie",["daf"]],
- ["conges","Saisir les demandes de congé",["rh","daf"]],
+ ["conges","Saisir les demandes de congé",["rh","rbfc","daf"]],
  ["congesVal","Approuver, refuser ou annuler un congé",["daf"]],
  ["sauvegarde","Sauvegarder toutes les données",["daf"]]];
 const OWNER_ONLY="Réservé au propriétaire de l'outil";
 function rolesDoc(){return (S.param||[]).find(p=>p.id==="roles")||{};}
 function myRoles(){const m=(rolesDoc().membres||{})[S.uid];if(m&&Array.isArray(m.roles))return m.roles;return S.isOwner?["daf"]:[];}
-function permRoles(p){const R=rolesDoc(),d=PERMS.find(x=>x[0]===p);return R.perms&&Array.isArray(R.perms[p])?R.perms[p]:(d?d[2]:[]);}
+/* rôles ajoutés après un enregistrement des droits : on leur applique leurs droits par défaut tant que le DAF n'a pas enregistré la matrice qui les connaît */
+function rolesNouveaux(R){if(!R.perms)return [];const K=Array.isArray(R.rolesConnus)?R.rolesConnus:null,vus=new Set([].concat(...Object.values(R.perms).filter(Array.isArray)));return ROLES.map(r=>r[0]).filter(r=>K?!K.includes(r):(r==="rbfc"&&!vus.has(r)));}
+function permRoles(p){const R=rolesDoc(),d=PERMS.find(x=>x[0]===p);if(!(R.perms&&Array.isArray(R.perms[p])))return d?d[2]:[];const N=rolesNouveaux(R);return R.perms[p].concat(N.filter(r=>d&&d[2].includes(r)&&!R.perms[p].includes(r)));}
 function can(p){if(!S.db)return false;if(p==="param"||p==="cloture"||p==="sauvegarde"||p==="restauration"||p==="personnel"||p==="paieVal")return !!S.isOwner;if(!S.isOwner&&!S.canEdit)return false;const r=myRoles();return permRoles(p).some(x=>r.includes(x));}
 const strictSep=()=>rolesDoc().strict!==false;
 /* séparation effective : seulement si une autre personne détient la permission */
@@ -1642,7 +1644,7 @@ function ordGuard(op,id,data){const b=memDoc("ordonnances",id);if(!b||b.reprise)
 const roleLib=r=>(ROLES.find(x=>x[0]===r)||[,r])[1];
 /* droits qu'une même personne (hors propriétaire) ne peut pas cumuler : vérifié à l'enregistrement des rôles */
 const PERM_INCOMPAT=[["saisie","valider","saisir et valider les écritures"],["ordPrep","ordVisa","préparer et viser les ordonnances"],["ordPrep","ordEmit","préparer les ordonnances et en payer le montant"],["tiers","ordEmit","modifier les coordonnées bancaires des tiers et payer"],["engager","ordVisa","engager la dépense et la viser (ordonnateur et comptable)"],["facturer","encaisser","facturer et encaisser"],["rappro","rapproVal","saisir et valider le rapprochement bancaire"]];
-function roleConflits(mem,perms,own){const out=[];Object.entries(mem||{}).forEach(([u,m])=>{if(u===own)return;const R=(m&&m.roles)||[],has=p=>(perms[p]||[]).some(r=>R.includes(r));PERM_INCOMPAT.forEach(([a,b,l])=>{if(has(a)&&has(b))out.push({u,l});});});return out;}
+function roleConflits(mem,perms,own){const out=[];Object.entries(mem||{}).forEach(([u,m])=>{const R=(m&&m.roles)||[];if(u===own||R.includes("rbfc"))return;const has=p=>(perms[p]||[]).some(r=>R.includes(r));PERM_INCOMPAT.forEach(([a,b,l])=>{if(has(a)&&has(b))out.push({u,l});});});return out;}
 const permLib=p=>p==="param"||p==="cloture"||p==="sauvegarde"||p==="personnel"||p==="paieVal"?OWNER_ONLY:((PERMS.find(x=>x[0]===p)||[,p])[1]);
 const rolesOf=p=>p==="param"||p==="cloture"||p==="sauvegarde"||p==="personnel"||p==="paieVal"?"propriétaire de l'outil":(permRoles(p).map(roleLib).join(", ")||"aucun rôle");
 const VIEW_PERM={facturation:["facturer","encaisser","factAnn","saisie"],saisie:["saisie","valider"],tiers:["tiers"],analytique:["budgetMod"],budget:["budgetMod"],engagements:["engager","suppEng"],contrats:["contrats","suppEng"],financement:["budgetMod"],operations:["operations","avisCG","prixDG"],missions:["missions","misAuth"],bordereaux:["ordPrep"],ordonnances:["ordPrep","ordSign","ordEmit","ordAnn"],rapprochement:["rappro","rapproVal"],reprise:["param"],exports:["param","sauvegarde"],plan:["param","saisie"],cloture:["cloture"],roles:["param"],lettrage:["lettrage"],immo:["immo","immoSortie","saisie"],etats:["param","saisie","valider"],tableau:["saisie","engager","ordPrep"]};
@@ -1830,7 +1832,7 @@ function vRoles(){const own=can("param"),R=rolesDoc(),mem=R.membres||{};
   `<div class="msg ${own?"ok":"warn"}" style="margin-bottom:12px">Vous : ${S.isOwner?"<b>propriétaire de l'outil</b> · ":""}rôle(s) ${mine.length?mine.map(r=>esc(roleLib(r))).join(", "):"aucun (consultation)"}.${own?"":" Seul le propriétaire de l'outil modifie les rôles."}</div>
   <div class="panel stack"><h2>Personnes</h2><div class="tw"><table><thead><tr><th>Personne</th><th>Dernière ouverture</th>${ROLES.map(r=>`<th style="text-align:center">${esc(r[1])}</th>`).join("")}</tr></thead><tbody>
   ${ids.map(i=>`<tr><td>${esc(nm(i))}${i===S.uid?' <span class="pill p-n">vous</span>':""}</td><td style="font-size:12px">${vu(i)?dtm(vu(i)):"–"}</td>${ROLES.map(r=>`<td style="text-align:center"><input type="checkbox" style="width:auto" data-rm="${esc(i)}|${r[0]}" ${ed.mem[i].roles.includes(r[0])?"checked":""} ${dis} aria-label="${esc(r[1])}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
-  <p class="muted" style="font-size:12px">Pour ajouter un collaborateur : 1) créez son compte dans la console Firebase (Authentication &gt; Users &gt; Ajouter un utilisateur), avec son e-mail et un mot de passe provisoire que vous lui transmettez (à sa première connexion, l'outil l'oblige à le remplacer par un mot de passe que lui seul connaît) ; 2) demandez-lui de se connecter une fois à l'outil (il verra « Accès en attente ») ; 3) ouvrez « Accès à l'outil » et donnez-lui le niveau « Éditeur » pour qu'il puisse saisir (les niveaux « Lecteur » et « Contributeur » restent en consultation) ; 4) cochez ses rôles ici. Tant qu'aucun rôle ne lui est attribué, il ne peut que consulter. Une même personne ne peut pas cumuler des droits incompatibles (par exemple Comptable et Agent comptable) : l'outil refuse d'enregistrer ces rôles. La session se ferme à la fermeture du navigateur et après 30 minutes d'inactivité.</p></div>
+  <p class="muted" style="font-size:12px">Pour ajouter un collaborateur : 1) créez son compte dans la console Firebase (Authentication &gt; Users &gt; Ajouter un utilisateur), avec son e-mail et un mot de passe provisoire que vous lui transmettez (à sa première connexion, l'outil l'oblige à le remplacer par un mot de passe que lui seul connaît) ; 2) demandez-lui de se connecter une fois à l'outil (il verra « Accès en attente ») ; 3) ouvrez « Accès à l'outil » et donnez-lui le niveau « Éditeur » pour qu'il puisse saisir (les niveaux « Lecteur » et « Contributeur » restent en consultation) ; 4) cochez ses rôles ici. Tant qu'aucun rôle ne lui est attribué, il ne peut que consulter. Une même personne ne peut pas cumuler des droits incompatibles (par exemple Comptable et Agent comptable) : l'outil refuse d'enregistrer ces rôles. Exception : le rôle « Responsable Budget, finance et comptabilité » détient les mêmes droits que le DAF, sauf le visa, la signature et l’annulation des ordonnances, l’autorisation des missions, l’approbation des congés, l’arrêt du prix de vente, l’annulation des factures, la suppression des engagements, la sortie des immobilisations et les fonctions réservées au propriétaire ; il reste soumis à la séparation stricte (il ne valide pas ce qu’il a lui-même préparé). La session se ferme à la fermeture du navigateur et après 30 minutes d'inactivité.</p></div>
   <div class="panel stack" style="margin-top:16px"><h2>Droits par rôle</h2><div class="tw"><table><thead><tr><th>Action</th>${RC.map(r=>`<th style="text-align:center">${esc(r[1])}</th>`).join("")}</tr></thead><tbody>
   ${PERMS.map(([k,l])=>`<tr><td>${esc(l)}</td>${RC.map(r=>`<td style="text-align:center"><input type="checkbox" style="width:auto" data-rp="${k}|${r[0]}" ${ed.perms[k].includes(r[0])?"checked":""} ${dis} aria-label="${esc(r[1])}"></td>`).join("")}</tr>`).join("")}
   <tr><td>Paramètres, plan comptable, journaux, reprise, rôles, clôture mensuelle</td><td colspan="${RC.length}" class="muted">Propriétaire de l'outil uniquement (contrôle appliqué par le serveur)</td></tr></tbody></table></div>
@@ -1844,7 +1846,7 @@ function bindRoles(m,on){const ed=S.roleEd;if(!ed)return;const tog=(L,r,c)=>{con
   m.querySelectorAll("[data-rp]").forEach(c=>c.addEventListener("change",()=>{const [p,r]=c.dataset.rp.split("|");tog(ed.perms[p],r,c.checked);force();}));
   on("#rl_strict","change",e=>{ed.strict=e.target.checked;e.target.blur();force();});
   on("#rl_reset","click",()=>{S.roleEd=null;force();});
-  on("#rl_save","click",async()=>{const C=roleConflits(ed.mem,ed.perms,S.isOwner?S.uid:"");if(C.length){toast("Cumul de droits incompatibles : corrigez les rôles signalés en rouge.");force();return;}try{await S.db.collection("parametres").doc("roles").set({membres:ed.mem,perms:ed.perms,strict:ed.strict});S.roleEd=null;toast("Rôles et droits enregistrés");}catch(e){toast("Enregistrement refusé : "+(e.message||e.code||""));}});}
+  on("#rl_save","click",async()=>{const C=roleConflits(ed.mem,ed.perms,S.isOwner?S.uid:"");if(C.length){toast("Cumul de droits incompatibles : corrigez les rôles signalés en rouge.");force();return;}try{await S.db.collection("parametres").doc("roles").set({membres:ed.mem,perms:ed.perms,strict:ed.strict,rolesConnus:ROLES.map(r=>r[0])});S.roleEd=null;toast("Rôles et droits enregistrés");}catch(e){toast("Enregistrement refusé : "+(e.message||e.code||""));}});}
 
 /* ---------- liaisons communes ---------- */
 function bindAcc(m,on){
