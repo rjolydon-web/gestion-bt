@@ -1601,17 +1601,17 @@ const PERMS=[
  ["budgetMod","Modifier le budget, le financement et l'analytique",["budget","rbfc","daf"]],
  ["operations","Gérer les opérations et leurs budgets d'exécution",["budget","rbfc","daf"]],
  ["avisCG","Donner l'avis du contrôle de gestion sur un prix",["budget","rbfc","daf"]],
- ["prixDG","Arrêter le prix de vente (accord de la Direction)",["rbfc","daf"]],
+ ["prixDG","Arrêter le prix de vente (accord de la Direction)",["daf"]],
  ["missions","Gérer les missions",["compta","rh","rbfc","daf"]],
  ["misAuth","Autoriser une mission",["daf"]],
  ["ordPrep","Préparer les ordonnances et les bordereaux",["compta","rbfc","daf"]],
  ["ordVisa","Viser l'ordonnance avant signature (contrôle de régularité)",["ac","daf"]],
  ["ordSign","Enregistrer la signature d'une ordonnance",["daf"]],
  ["ordEmit","Émettre le paiement et constater le débit en banque",["ac","caisse","rbfc","daf"]],
- ["ordAnn","Annuler une ordonnance",["rbfc","daf"]],
+ ["ordAnn","Annuler une ordonnance",["daf"]],
  ["facturer","Établir les proformas et les factures, en assurer le suivi et les relances",["compta","rbfc","daf"]],
  ["encaisser","Enregistrer un encaissement client sur une facture",["ac","caisse","rbfc","daf"]],
- ["factAnn","Annuler une facture émise",["rbfc","daf"]],
+ ["factAnn","Annuler une facture émise",["daf"]],
  ["lettrage","Lettrer et délettrer les comptes de tiers",["compta","ac","rbfc","daf"]],
  ["immo","Tenir le registre des immobilisations, affecter et reprendre le matériel",["compta","rbfc","daf"]],
  ["immoSortie","Réformer, céder ou déclarer perdu un bien",["rbfc","daf"]],
@@ -1621,7 +1621,7 @@ const PERMS=[
  ["paiePrep","Préparer la paie du mois",["compta","rbfc","daf"]],
  ["paieVal","Valider ou rouvrir la paie",["daf"]],
  ["conges","Saisir les demandes de congé",["rh","rbfc","daf"]],
- ["congesVal","Approuver, refuser ou annuler un congé",["rbfc","daf"]],
+ ["congesVal","Approuver, refuser ou annuler un congé",["daf"]],
  ["sauvegarde","Sauvegarder toutes les données",["daf"]]];
 const OWNER_ONLY="Réservé au propriétaire de l'outil";
 function rolesDoc(){return (S.param||[]).find(p=>p.id==="roles")||{};}
@@ -1832,7 +1832,7 @@ function vRoles(){const own=can("param"),R=rolesDoc(),mem=R.membres||{};
   `<div class="msg ${own?"ok":"warn"}" style="margin-bottom:12px">Vous : ${S.isOwner?"<b>propriétaire de l'outil</b> · ":""}rôle(s) ${mine.length?mine.map(r=>esc(roleLib(r))).join(", "):"aucun (consultation)"}.${own?"":" Seul le propriétaire de l'outil modifie les rôles."}</div>
   <div class="panel stack"><h2>Personnes</h2><div class="tw"><table><thead><tr><th>Personne</th><th>Dernière ouverture</th>${ROLES.map(r=>`<th style="text-align:center">${esc(r[1])}</th>`).join("")}</tr></thead><tbody>
   ${ids.map(i=>`<tr><td>${esc(nm(i))}${i===S.uid?' <span class="pill p-n">vous</span>':""}</td><td style="font-size:12px">${vu(i)?dtm(vu(i)):"–"}</td>${ROLES.map(r=>`<td style="text-align:center"><input type="checkbox" style="width:auto" data-rm="${esc(i)}|${r[0]}" ${ed.mem[i].roles.includes(r[0])?"checked":""} ${dis} aria-label="${esc(r[1])}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
-  <p class="muted" style="font-size:12px">Pour ajouter un collaborateur : 1) créez son compte dans la console Firebase (Authentication &gt; Users &gt; Ajouter un utilisateur), avec son e-mail et un mot de passe provisoire que vous lui transmettez (à sa première connexion, l'outil l'oblige à le remplacer par un mot de passe que lui seul connaît) ; 2) demandez-lui de se connecter une fois à l'outil (il verra « Accès en attente ») ; 3) ouvrez « Accès à l'outil » et donnez-lui le niveau « Éditeur » pour qu'il puisse saisir (les niveaux « Lecteur » et « Contributeur » restent en consultation) ; 4) cochez ses rôles ici. Tant qu'aucun rôle ne lui est attribué, il ne peut que consulter. Une même personne ne peut pas cumuler des droits incompatibles (par exemple Comptable et Agent comptable) : l'outil refuse d'enregistrer ces rôles. Exception : le rôle « Responsable Budget, finance et comptabilité » détient les mêmes droits que le DAF, sauf le visa et la signature des ordonnances, l’autorisation des missions et les fonctions réservées au propriétaire ; il reste soumis à la séparation stricte (il ne valide pas ce qu’il a lui-même préparé). La session se ferme à la fermeture du navigateur et après 30 minutes d'inactivité.</p></div>
+  <p class="muted" style="font-size:12px">Pour ajouter un collaborateur : 1) créez son compte dans la console Firebase (Authentication &gt; Users &gt; Ajouter un utilisateur), avec son e-mail et un mot de passe provisoire que vous lui transmettez (à sa première connexion, l'outil l'oblige à le remplacer par un mot de passe que lui seul connaît) ; 2) demandez-lui de se connecter une fois à l'outil (il verra « Accès en attente ») ; 3) ouvrez « Accès à l'outil » et donnez-lui le niveau « Éditeur » pour qu'il puisse saisir (les niveaux « Lecteur » et « Contributeur » restent en consultation) ; 4) cochez ses rôles ici. Tant qu'aucun rôle ne lui est attribué, il ne peut que consulter. Une même personne ne peut pas cumuler des droits incompatibles (par exemple Comptable et Agent comptable) : l'outil refuse d'enregistrer ces rôles. Exception : le rôle « Responsable Budget, finance et comptabilité » détient les mêmes droits que le DAF, sauf le visa, la signature et l’annulation des ordonnances, l’autorisation des missions, l’approbation des congés, l’arrêt du prix de vente, l’annulation des factures et les fonctions réservées au propriétaire ; il reste soumis à la séparation stricte (il ne valide pas ce qu’il a lui-même préparé). La session se ferme à la fermeture du navigateur et après 30 minutes d'inactivité.</p></div>
   <div class="panel stack" style="margin-top:16px"><h2>Droits par rôle</h2><div class="tw"><table><thead><tr><th>Action</th>${RC.map(r=>`<th style="text-align:center">${esc(r[1])}</th>`).join("")}</tr></thead><tbody>
   ${PERMS.map(([k,l])=>`<tr><td>${esc(l)}</td>${RC.map(r=>`<td style="text-align:center"><input type="checkbox" style="width:auto" data-rp="${k}|${r[0]}" ${ed.perms[k].includes(r[0])?"checked":""} ${dis} aria-label="${esc(r[1])}"></td>`).join("")}</tr>`).join("")}
   <tr><td>Paramètres, plan comptable, journaux, reprise, rôles, clôture mensuelle</td><td colspan="${RC.length}" class="muted">Propriétaire de l'outil uniquement (contrôle appliqué par le serveur)</td></tr></tbody></table></div>
