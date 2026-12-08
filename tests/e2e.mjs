@@ -271,6 +271,34 @@ try {
   ok(await pg.inputValue("#l0c") === "5711" && await pg.inputValue("#l0d") === "50000" && await pg.inputValue("#l1c") === "5211" && await pg.inputValue("#pnum") === "OD-2026-0004", "nouvelle pièce préparée depuis le modèle « Caisse mensuelle »");
   const M = await admin(async db => (await getDocs(collection(db, "modeles"))).docs.map(d => d.data()));
   ok(M.length === 1 && M[0].creePar === U.daf && M[0].journal === "OD", "modèle enregistré en base avec son auteur");
+
+  /* 12. transfert d'une pièce vers un autre journal, depuis la pièce ouverte */
+  await pg.goto("http://127.0.0.1:8765/#saisie"); await pg.click('button[data-jr="OD"]');
+  await pg.click("text=OD-2026-0003");
+  await pg.click("#tr_open");
+  await pg.selectOption("#tr_dst", "BQ1");
+  await pg.click("#tr_go");
+  ok(/motif/.test(await pg.textContent(".msg.bad")), "transfert sans motif refusé");
+  await pg.fill("#tr_mot", "Approvisionnement passé par la banque");
+  if (process.env.SHOT5) { const el = await pg.$("#tr_go"); await el.scrollIntoViewIfNeeded(); await pg.screenshot({ path: process.env.SHOT5 }); }
+  await pg.click("#tr_go");
+  const toastRe = re => pg.waitForFunction(r => { const t = document.querySelector("#toast"); return t && !t.hidden && new RegExp(r).test(t.textContent) && t.textContent; }, re, { timeout: 15000 }).then(h => h.jsonValue()).catch(() => "pas de message");
+  const t12 = await toastRe("transférée"); if (process.env.SHOT4) { await pg.waitForTimeout(800); await pg.screenshot({ path: process.env.SHOT4, fullPage: true }); }
+  const P12 = await admin(async db => (await getDocs(collection(db, "pieces"))).docs.map(d => ({ id: d.id, ...d.data() })));
+  const mv = P12.find(p => (p.transferts || []).some(h => h.ancien === "OD-2026-0003"));
+  ok(/transférée dans le journal BQ1 sous le n° BQ1-2026-0001/.test(t12) && mv && mv.journal === "BQ1" && mv.numero === "BQ1-2026-0001" && mv.transferts[0].motif === "Approvisionnement passé par la banque" && mv.transferts[0].par === U.daf && mv.statut === "Brouillard", `pièce en brouillard déplacée de OD vers BQ1 (${t12})`);
+  const L12 = await admin(async db => [(await getDoc(doc(db, "numeros/BQ1~BQ1-2026-0001"))).data(), (await getDoc(doc(db, "numeros/OD~OD-2026-0003"))).exists()]);
+  ok(L12[0] && L12[0].piece === mv.id && L12[1] === false, "verrou du n° déplacé : BQ1-2026-0001 réservé, OD-2026-0003 libéré");
+  await pg.click('button[data-jr="VTE"]');
+  await pg.click("text=VTE-2026-0002");
+  await pg.click("#tr_open");
+  await pg.selectOption("#tr_dst", "OD"); await pg.fill("#tr_mot", "Facture saisie dans le mauvais journal");
+  await pg.click("#tr_go");
+  const t12b = await toastRe("contre-passée");
+  const P12b = await admin(async db => (await getDocs(collection(db, "pieces"))).docs.map(d => ({ id: d.id, ...d.data() })));
+  const cpv = P12b.find(p => p.contrePasse === "v2"), cop = P12b.find(p => (p.transferts || []).some(h => h.pieceOrigine === "v2"));
+  ok(P12b.find(p => p.id === "v2").statut === "Validée" && cpv && cpv.journal === "VTE" && cpv.statut === "Brouillard" && cpv.lignes[0].credit === 500 && cpv.transfertVers.journal === "OD"
+    && cop && cop.journal === "OD" && cop.statut === "Brouillard" && cop.lignes[0].debit === 500 && cop.transferts[0].contrePassation === cpv.numero, `pièce validée : contre-passée en VTE et recopiée en OD (${t12b})`);
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
