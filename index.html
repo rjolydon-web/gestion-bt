@@ -3985,18 +3985,35 @@ function mapRegistre(rows){const hi=rows.findIndex(r=>r.some(c=>nNom(c).startsWi
     out.push(o);});
   return {out,skip};}
 const ECR_COLS=["date","journal","numero","ref","compte","tiers","libelle","debit","credit","ligne_PTA","section","operation","engagement","ordonnance"];
+/* référence normalisée : « OD n° 080 », « OD 80 », « od n°080 » donnent la même clé ; « 0105-bis » reste distinct de « 0105 » */
+const ecrRef=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\bn\s*[°o]\.?\s*(?=\d)/g," ").replace(/\d+/g,m=>String(+m)).replace(/[^a-z0-9]+/g,"");
+const ecrSig=p=>`${p.date}|${(p.lignes||p.L||[]).map(l=>`${l.compte}:${Math.round(+l.debit||0)}:${Math.round(+l.credit||0)}`).sort().join(",")}`;
+function ecrNum(list){const nxt={};list.forEach(x=>{if(!x._auto)return;const base=nextNum(x.journal),k=+base.slice(-4)+(nxt[x.journal]=(nxt[x.journal]||0));nxt[x.journal]++;x.numero=`${x.journal}-${S.ex}-${String(k).padStart(4,"0")}`;});return list;}
 function mapEcr(rows){const hi=rows.findIndex(r=>r.map(x=>x.trim().toLowerCase()).includes("compte"));if(hi<0)return {err:"En-tête introuvable : utilisez le modèle (colonnes date, journal, numero, ref, compte…)."};
-  const H=rows[hi].map(x=>x.trim().toLowerCase()),ix=k=>H.indexOf(k),G={},codes=new Set(allPlan().map(p=>p.c)),skip=[],out=[];const nxt={};
+  const H=rows[hi].map(x=>x.trim().toLowerCase()),ix=k=>H.indexOf(k),G={},codes=new Set(allPlan().map(p=>p.c)),skip=[],out=[],dup=[];
   rows.slice(hi+1).forEach((r,n)=>{const g=k=>ix(k)>=0?String(r[ix(k)]??"").trim():"";if(!g("compte")&&!g("debit")&&!g("credit"))return;
     const j=g("journal").toUpperCase(),key=`${j}|${g("numero")||g("date")+"|"+g("ref")}`;(G[key]=G[key]||{j,numero:g("numero"),date:pDate(g("date")),ref:g("ref"),ord:g("ordonnance"),L:[],line:hi+n+2}).L.push({compte:g("compte"),tiers:g("tiers"),libelle:g("libelle"),debit:pNum(g("debit")),credit:pNum(g("credit")),codeBudget:g("ligne_PTA"),section:g("section"),operation:g("operation"),engagement:g("engagement")});});
+  /* pièces déjà dans l'outil, hors pièces contre-passées et contre-passations */
+  const rev=new Set(allPieces().map(x=>x.contrePasse).filter(Boolean)),ex=allPieces().filter(x=>!x.contrePasse&&!rev.has(x.id)&&String(x.date||"").startsWith(String(S.ex)));
+  const fileRefs=new Set(Object.values(G).map(p=>p.j+"|"+ecrRef(p.ref)).filter(k=>!k.endsWith("|"))),seenRef={},seenSig={};
   Object.values(G).forEach(p=>{const e=[];if(!JOURNAUX.some(x=>x.c===p.j))e.push(`journal « ${p.j} » inconnu`);if(!p.date||!p.date.startsWith(String(S.ex)))e.push(`date hors exercice ${S.ex}`);
     p.L.forEach((l,i)=>{if(!codes.has(l.compte))e.push(`compte ${l.compte||"vide"} inconnu`);if(l.tiers&&!S.tiers.some(t=>t.code===l.tiers))e.push(`tiers ${l.tiers} inconnu`);if((l.debit&&l.credit)||(!l.debit&&!l.credit))e.push(`ligne ${i+1} : débit ou crédit`);if(l.codeBudget&&!budEx().some(b=>b.code===l.codeBudget))e.push(`ligne PTA ${l.codeBudget} inconnue`);});
     const d=p.L.reduce((s,l)=>s+l.debit,0),c=p.L.reduce((s,l)=>s+l.credit,0);if(Math.abs(d-c)>0.5)e.push(`déséquilibrée (écart ${fm0(d-c)})`);if(p.L.length<2)e.push("une seule ligne");
     if(p.numero&&(S.pieces[p.j]||[]).some(x=>x.numero===p.numero))e.push(`n° ${p.numero} déjà dans le journal`);
+    /* doublon certain : même référence déjà enregistrée dans ce journal */
+    const rk=ecrRef(p.ref),tot=x=>Math.round((x.lignes||x.L||[]).reduce((s,l)=>s+(+l.debit||0),0)),refX=rk?ex.filter(x=>x.journal===p.j&&ecrRef(x.ref)===rk):[],same=refX.filter(x=>x.date===p.date||tot(x)===tot(p));
+    if(same.length)e.push(`doublon : réf. « ${p.ref} » déjà enregistrée (${same.map(x=>`${x.numero} du ${dfr(x.date)}, ${fm0(tot(x))}`).join(" ; ")})`);
     if(e.length){skip.push(`Pièce ${p.j} ${p.numero||p.ref} (ligne ${p.line}) : ${[...new Set(e)].join(", ")}`);return;}
-    if(!p.numero){const base=nextNum(p.j),k=+base.slice(-4)+(nxt[p.j]=(nxt[p.j]||0));nxt[p.j]++;p.numero=`${p.j}-${S.ex}-${String(k).padStart(4,"0")}`;}
-    out.push({journal:p.j,numero:p.numero,date:p.date,ref:p.ref,exercice:S.ex,reprise:true,ordonnance:p.ord||"",lignes:p.L});});
-  return {out,skip};}
+    /* doublon possible : même date et mêmes lignes qu'une pièce sans référence ou d'une autre référence absente du fichier, ou répétition dans le fichier */
+    const sg=p.j+"|"+ecrSig(p),w=refX.map(x=>`même réf. que ${x.numero} (« ${x.ref} » du ${dfr(x.date)}, ${fm0(tot(x))}) mais date et montant différents`);
+    ex.filter(x=>x.journal===p.j&&x.journal+"|"+ecrSig(x)===sg&&!fileRefs.has(x.journal+"|"+ecrRef(x.ref))).forEach(x=>w.push(`mêmes date, comptes et montants que ${x.numero}${x.ref?` (réf. « ${x.ref} »)`:" (sans référence)"}`));
+    if(rk&&seenRef[p.j+"|"+rk])w.push(`réf. « ${p.ref} » déjà présente dans le fichier (ligne ${seenRef[p.j+"|"+rk]})`);
+    if(!rk&&seenSig[sg])w.push(`mêmes date, comptes et montants que la pièce de la ligne ${seenSig[sg]} du fichier`);
+    const lk=p.L.map(l=>[l.compte,l.debit,l.credit,l.libelle].join("|"));if(new Set(lk).size<lk.length)w.push("lignes identiques répétées dans la pièce (même date et même référence saisies deux fois ?)");
+    if(rk)seenRef[p.j+"|"+rk]=seenRef[p.j+"|"+rk]||p.line;seenSig[sg]=seenSig[sg]||p.line;
+    const x={journal:p.j,numero:p.numero,date:p.date,ref:p.ref,exercice:S.ex,reprise:true,ordonnance:p.ord||"",lignes:p.L,_auto:!p.numero,_line:p.line};
+    if(w.length){x._dup=w.join(" ; ");dup.push(x);}else out.push(x);});
+  return {out:ecrNum(out),skip,dup};}
 function mapTiers(rows){const hi=rows.findIndex(r=>r.map(x=>x.trim().toLowerCase()).includes("code"));if(hi<0)return {err:"En-tête introuvable : colonnes code, nom, type, compte, ifu, telephone, rib."};
   const H=rows[hi].map(x=>x.trim().toLowerCase()),g=(r,k)=>H.indexOf(k)>=0?String(r[H.indexOf(k)]??"").trim():"",out=[],skip=[],seen=new Set();
   rows.slice(hi+1).forEach((r,n)=>{const code=g(r,"code"),nom=g(r,"nom");if(!code&&!nom)return;if(!code||!nom){skip.push(`Ligne ${hi+n+2} : code et nom requis`);return;}
@@ -4015,6 +4032,7 @@ function vReprise(){const P=S.imp,own=can("param"),ie=can("importEcr");
 function ecrPanel(own){return `<div class="panel stack"><h2>${own?"3. Écritures comptables déjà passées":"Écritures comptables"}</h2><p class="muted">Journal de l'exercice tenu ailleurs (Excel, ancien logiciel)${own?", y compris l'écriture d'ouverture AN":""}. Une pièce par n° (ou par date et référence), avec les colonnes du modèle (séparateur point-virgule). La colonne « ordonnance » (n° OP-…) relie l'écriture de banque à l'ordonnance, pour le pointage automatique. ${own?"Les lignes du PTA et les sections analytiques sont facultatives à la reprise et peuvent être complétées ensuite.":"Une pièce sans ligne du PTA ou sans section analytique là où elles sont exigées est chargée « À compléter » et ne peut pas être validée avant d'être complétée."}</p><div class="row"><button class="btn" id="im_et">Télécharger le modèle</button><label class="btn pri" for="im_ef">Choisir le fichier CSV<input type="file" id="im_ef" accept=".csv,text/csv" hidden></label></div></div>`;}
 function impPreview(P){return `${P?`<div class="panel stack" style="margin-top:16px;border-color:var(--accent)"><h2>Aperçu : ${esc(P.lib)}</h2>
    <div class="msg ${P.out.length?"ok":"warn"}">${P.out.length} élément(s) prêt(s) à importer · ${P.skip.length} écarté(s)</div>
+   ${P.dup&&P.dup.length?`<div class="msg warn"><b>${P.dup.length} pièce(s) mise(s) de côté : doublon possible.</b> Elles ne seront pas importées, sauf si vous vérifiez qu'il ne s'agit pas de doublons.<div style="font-size:12px;margin-top:6px">${P.dup.map(x=>`${esc(x.journal)} ${esc(x.ref||"")} du ${dfr(x.date)} (${fm0(x.lignes.reduce((s,l)=>s+l.debit,0))}, ligne ${x._line}) : ${esc(x._dup)}`).join("<br>")}</div>${canWrite()?`<div class="row" style="margin-top:8px"><button class="btn sm" id="im_dupok">J'ai vérifié : importer aussi ces ${P.dup.length} pièce(s)</button></div>`:""}</div>`:""}
    ${P.skip.length?`<details><summary style="cursor:pointer">Lignes écartées (${P.skip.length})</summary><div style="font-size:12px;margin-top:6px">${P.skip.map(esc).join("<br>")}</div></details>`:""}
    ${P.out.length?`<div class="tw" style="max-height:340px;overflow:auto"><table><tbody>${P.out.slice(0,200).map(x=>`<tr><td class="code">${esc(x.numero||x.code)}</td><td>${dfr(x.date||"")}</td><td>${esc(x.benefNom||x.nom||(x.lignes&&x.lignes[0].libelle)||"")}</td><td style="font-size:12px">${esc(cut(x.objet||x.ref||x.type||"",80))}</td><td class="n">${x.montant!=null?fm(x.montant):x.lignes?fm(x.lignes.reduce((s,l)=>s+l.debit,0)):""}</td><td>${x.statut?`<span class="pill ${ordCls(x.statut)}">${esc(x.statut)}</span>`:""}</td></tr>`).join("")}</tbody></table></div>
    ${canWrite()?`<div class="row"><button class="btn pri" id="im_go">Importer ${P.out.length} élément(s)</button><button class="btn" id="im_x">Abandonner</button></div>`:""}`:`<div class="row"><button class="btn" id="im_x">Fermer</button></div>`}<div id="imerr"></div></div>`:""}`;}
@@ -4024,9 +4042,10 @@ function bindReprise(m,on){const own=can("param");
   on("#im_tt","click",()=>dl("BT_modele_tiers.csv",[["code","nom","type","compte","ifu","telephone","rib","banque"],["F001","HOTEL EXEMPLE SARL","Fournisseur","4011","","","",""]]));
   on("#im_et","click",()=>dl("BT_modele_ecritures.csv",[ECR_COLS,["2026-01-01","AN","AN-2026-0001","Ouverture","5211","","Solde BIIC au 01/01","1000000","","","","",""],["2026-01-01","AN","AN-2026-0001","Ouverture","1012","","Capital","","1000000","","","",""]]));
   on("#im_x","click",()=>{S.imp=null;force();});
+  on("#im_dupok","click",()=>{const P=S.imp;if(!P||!P.dup)return;P.out=ecrNum(P.out.concat(P.dup.map(x=>{const y={...x};delete y._dup;return y;})).sort((a,b)=>(a._line||0)-(b._line||0)));P.dup=[];force();});
   on("#im_go","click",async e=>{const P=S.imp,b=e.target;if(!own&&(P.kind!=="im_ef"||!can("importEcr"))){toast("Action non autorisée pour votre rôle");return;}b.disabled=true;
     /* hors propriétaire : les pièces chargées ne sont pas des reprises, elles restent soumises aux contrôles de la saisie (PTA, section) */
-    if(!own&&P.kind==="im_ef")P.out.forEach(x=>{x.reprise=false;x.chargement=true;});const col=P.kind==="im_tf"?"tiers":P.kind==="im_of"?"ordonnances":"pieces";let n=0;
+    if(!own&&P.kind==="im_ef")P.out.forEach(x=>{x.reprise=false;x.chargement=true;});P.out.forEach(x=>{delete x._auto;delete x._line;delete x._dup;});const col=P.kind==="im_tf"?"tiers":P.kind==="im_of"?"ordonnances":"pieces";let n=0;
     try{for(const x of P.out){await S.db.collection(col).add(x);n++;if(n%10===0)b.textContent=`Import… ${n}/${P.out.length}`;}toast(`${n} élément(s) importé(s)`);S.imp=null;force();}
     catch(z){$("#imerr").innerHTML=`<div class="msg bad">Import interrompu après ${n} élément(s) : ${esc(z.message||z.code||"refus")}. Relancez le fichier : les éléments déjà importés seront écartés.</div>`;b.disabled=false;}});}
 
