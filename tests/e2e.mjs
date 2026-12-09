@@ -301,4 +301,26 @@ try {
     && cop && cop.journal === "OD" && cop.statut === "Brouillard" && cop.lignes[0].debit === 500 && cop.transferts[0].contrePassation === cpv.numero, `pièce validée : contre-passée en VTE et recopiée en OD (${t12b})`);
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
+
+  /* 13. chargement d'écritures par fichier CSV : ouvert au rôle « Responsable Budget, finance et comptabilité », pas au comptable */
+  await admin(db => setDoc(doc(db, "parametres/roles"), { membres: { [U.daf]: { roles: ["daf"] }, [U.nelly]: { roles: ["compta"] }, [U.cresus]: { roles: ["rbfc"] } } }));
+  pg = await session("nelly");
+  await pg.goto("http://127.0.0.1:8765/#reprise");
+  await pg.waitForFunction(() => /Charger des écritures/.test(document.querySelector("#main").textContent), null, { timeout: 10000 });
+  ok(!(await pg.$("#im_ef")) && !(await pg.$("#im_tf")), "le comptable n'a pas le chargement par fichier");
+  await pg.context().close();
+  pg = await session("cresus");
+  await pg.click('button[data-jr="OD"]');
+  ok(!!(await pg.waitForSelector('#main a[href="#reprise"].btn', { timeout: 10000 }).catch(() => null)), "bouton « Charger un fichier CSV » dans la saisie");
+  await pg.goto("http://127.0.0.1:8765/#reprise");
+  await pg.waitForSelector("#im_ef", { state: "attached", timeout: 10000 });
+  ok(!(await pg.$("#im_tf")) && !(await pg.$("#im_of")), "Crésus ne voit que le chargement des écritures (pas les tiers ni les ordonnances)");
+  const csv = "date;journal;numero;ref;compte;tiers;libelle;debit;credit\n2026-04-02;OD;;CSV1;5711;;Appro caisse;700;\n2026-04-02;OD;;CSV1;5211;;Appro caisse;;700\n";
+  await pg.setInputFiles("#im_ef", { name: "ecritures.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "utf8") });
+  await pg.waitForSelector("#im_go", { timeout: 10000 }).catch(async () => console.log("APERCU", (await pg.textContent("#main")).slice(-1500)));
+  await pg.click("#im_go");
+  const t13 = await toastRe("importé");
+  const P13 = await admin(async db => (await getDocs(collection(db, "pieces"))).docs.map(d => d.data()).filter(p => p.ref === "CSV1"));
+  ok(P13.length === 1 && P13[0].creePar === U.cresus && P13[0].reprise === false && P13[0].statut !== "Validée" && P13[0].lignes.length === 2, `Crésus charge une pièce CSV, au brouillard et à son nom (${t13})`);
+  await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
