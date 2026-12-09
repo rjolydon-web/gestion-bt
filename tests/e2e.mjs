@@ -299,6 +299,19 @@ try {
   const cpv = P12b.find(p => p.contrePasse === "v2"), cop = P12b.find(p => (p.transferts || []).some(h => h.pieceOrigine === "v2"));
   ok(P12b.find(p => p.id === "v2").statut === "Validée" && cpv && cpv.journal === "VTE" && cpv.statut === "Brouillard" && cpv.lignes[0].credit === 500 && cpv.transfertVers.journal === "OD"
     && cop && cop.journal === "OD" && cop.statut === "Brouillard" && cop.lignes[0].debit === 500 && cop.transferts[0].contrePassation === cpv.numero, `pièce validée : contre-passée en VTE et recopiée en OD (${t12b})`);
+  /* 13. coût employeur sur une période, soldes de tout compte compris */
+  const LG = (mat, nom, brut, nonImp, cnssP, vps, stc) => ({ mat, nom, poste: "Agent", section: "S-DAF", brut, nonImp, cnssP, vps, net: brut - 100, cout: brut + nonImp + cnssP + vps, stc: !!stc, actif: true });
+  await admin(async db => {
+    await setDoc(doc(db, "paies/2026-01"), { mois: "2026-01", exercice: 2026, statut: "Validée", lignes: [LG("EBT-001", "AGENT UN", 100000, 10000, 15400, 4000), LG("EBT-002", "AGENT DEUX", 200000, 0, 30800, 8000)] });
+    await setDoc(doc(db, "paies/2026-02"), { mois: "2026-02", exercice: 2026, statut: "Validée", lignes: [LG("EBT-001", "AGENT UN", 100000, 10000, 15400, 4000)], lignesStc: [LG("EBT-002", "AGENT DEUX", 50000, 0, 7700, 2000, true)] });
+  });
+  await pg.goto("http://127.0.0.1:8765/#paie"); await pg.waitForSelector("#pc_d1", { timeout: 15000 });
+  await pg.fill("#pc_d1", "2026-01"); await pg.fill("#pc_d2", "2026-02"); await pg.click("#pc_go");
+  await pg.waitForSelector("#etatdoc");
+  const e13 = await pg.textContent("#etatdoc");
+  /* 129 400 + 238 800 + 129 400 + 59 700 = 557 300 ; STC 59 700 */
+  ok(/ÉTAT DU COÛT EMPLOYEUR/.test(e13) && /557\s300/.test(e13.replace(/[\u202f\u00a0]/g, " ")) && /59\s700/.test(e13.replace(/[\u202f\u00a0]/g, " ")) && /AGENT DEUX/.test(e13), "état du coût employeur janv.–févr. : total 557 300 dont solde de tout compte 59 700");
+  if (process.env.SHOT6) await pg.screenshot({ path: process.env.SHOT6, fullPage: true });
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
