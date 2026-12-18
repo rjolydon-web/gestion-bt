@@ -3750,7 +3750,7 @@ function paieVirDoc(ym,L,op){const V=paieVir(L),e=ymEom(ym),dt=e.slice(8,10)+e.s
   ${V.map((z,i)=>{const a=S.pers.find(x=>x.mat===z.mat)||{},r=rp(a.rib),ok=r.length===4;return `<tr><td style="${td};text-align:center">${i+1}</td><td style="${td};white-space:normal">${esc(up(a.banque))}</td><td style="${td};white-space:normal">${esc(up(z.nom))}</td><td style="${td};white-space:normal">${esc(up(a.banque))}</td><td style="${td};font-weight:bold">${dt}</td>${ok?r.map(x=>`<td style="${tb}">${esc(x)}</td>`).join(""):`<td style="${tb}" colspan="4">${esc(a.rib||"RIB à renseigner")}</td>`}<td style="${tb}">${Math.round(z.net)}</td></tr>`;}).join("")}
   </table></div>`;}
 function paieLettreDoc(ym,L,cpt,op){const V=paieVir(L),tot=V.reduce((s,z)=>s+z.net,0),sg=signP(),B=bqP()[cpt]||{},mois=`${MOIS_L[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`,yy=ym.slice(2,4),F=PS+";font-size:11.5pt;line-height:1.5";
-  op=op||paieOps(ym).find(o=>o.paieObj==="net");const nb=paieBqSyn(V).length;
+  op=op||paieOps(ym).find(o=>o.paieObj==="net");
   return `<div style="${F};padding:6px 4px">
   ${lhHead()}
   <p style="text-align:right;margin:14px 0 0">Cotonou, le ${dLong(op&&(op.dateEmission||op.dateSignature||op.date)||today())}</p>
@@ -3758,7 +3758,7 @@ function paieLettreDoc(ym,L,cpt,op){const V=paieVir(L),tot=V.reduce((s,z)=>s+z.n
   <p style="margin:18px 0 0 55%">À Monsieur le Directeur<br>de ${esc(B.banque||bqName(cpt))}${B.agence?`<br>Agence ${esc(B.agence)}`:""}<br><u>${esc(B.ville||"Cotonou")}</u></p>
   <p style="margin-top:26px"><b><u>Objet</u> : Ordre de virement des salaires du mois de ${esc(mois)}</b>${op?`<br><span style="padding-left:52px">Réf. : ordonnance de paiement n° ${esc(op.numero)}</span>`:""}</p>
   <p style="margin-top:18px">Monsieur le Directeur,</p>
-  <p style="text-align:justify">Par le débit de notre compte n° <b>${esc(B.numero||"………………………………")}</b> ouvert dans vos livres, nous vous prions de bien vouloir virer la somme de <b>${esc(enLettres(tot))} (${fm0(tot)}) francs CFA</b>, représentant les salaires nets du mois de ${esc(mois)} de <b>${V.length}</b> agent${V.length>1?"s":""} de la Société BENIN TOURS S.A., au profit des bénéficiaires et sur les comptes figurant sur l'état nominatif ci-joint${nb>1?` (${nb} banques)`:""}.</p>
+  <p style="text-align:justify">Par le débit de notre compte n° <b>${esc(B.numero||"………………………………")}</b> ouvert dans vos livres, nous vous prions de bien vouloir virer la somme de <b>${esc(enLettres(tot))} (${fm0(tot)}) francs CFA</b>, représentant les salaires nets du mois de ${esc(mois)} de <b>${V.length}</b> agent${V.length>1?"s":""} de la Société BENIN TOURS S.A., au profit des bénéficiaires et sur les comptes figurant sur l'état nominatif ci-joint.</p>
   <p style="text-align:justify">Nous vous saurions gré de bien vouloir exécuter ces virements dans les meilleurs délais.</p>
   <p>Veuillez agréer, Monsieur le Directeur, l'expression de nos salutations distinguées.</p>
   <table style="width:100%;font-size:11.5pt;margin-top:30px"><tr><td style="width:50%;font-weight:bold">${esc(sg.dafT)}</td><td style="font-weight:bold;text-align:right">${esc(sg.dgT)}</td></tr><tr><td style="height:85px"></td><td></td></tr><tr><td style="font-weight:bold;text-decoration:underline">${esc(sg.daf)}</td><td style="font-weight:bold;text-decoration:underline;text-align:right">${esc(sg.dg)}</td></tr></table>
