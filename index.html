@@ -3749,20 +3749,23 @@ function paieVirDoc(ym,L,op){const V=paieVir(L),e=ymEom(ym),dt=e.slice(8,10)+e.s
   <tr><td style="${th}">N°</td><td style="${th}">Nom banque</td><td style="${th}">Noms &amp; Prénoms</td><td style="${th}">Nom banque</td><td style="${th}">Date (Format jjmmaaaa) ===&gt; 23042024</td><td style="${th}">Code Banque (Format 5 positions) ===&gt; BJXXX</td><td style="${th}">Code Agence (Format 5 positions) ===&gt; XXXXX</td><td style="${th}">Compte (Format 12 positions) ===&gt; 0001XXXXX01</td><td style="${th}">Clé RIB (Format 2 positions) ===&gt; XX</td><td style="${th}">Montant total à virer</td></tr>
   ${V.map((z,i)=>{const a=S.pers.find(x=>x.mat===z.mat)||{},r=rp(a.rib),ok=r.length===4;return `<tr><td style="${td};text-align:center">${i+1}</td><td style="${td};white-space:normal">${esc(up(a.banque))}</td><td style="${td};white-space:normal">${esc(up(z.nom))}</td><td style="${td};white-space:normal">${esc(up(a.banque))}</td><td style="${td};font-weight:bold">${dt}</td>${ok?r.map(x=>`<td style="${tb}">${esc(x)}</td>`).join(""):`<td style="${tb}" colspan="4">${esc(a.rib||"RIB à renseigner")}</td>`}<td style="${tb}">${Math.round(z.net)}</td></tr>`;}).join("")}
   </table></div>`;}
-function paieLettreDoc(ym,L,cpt,op){const V=paieVir(L),tot=V.reduce((s,z)=>s+z.net,0),sg=signP(),B=bqP()[cpt]||{},mois=`${MOIS_L[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`,yy=ym.slice(2,4),F=PS+";font-size:11.5pt;line-height:1.5";
+function paieLettreDoc(ym,L,cpt,op){const V=paieVir(L),tot=V.reduce((s,z)=>s+z.net,0),sg=signP(),B=bqP()[cpt]||{},mois=`${MOIS_L[+ym.slice(5,7)-1]} ${ym.slice(0,4)}`,yy=ym.slice(2,4),F=PS+";font-size:11.5pt;line-height:1.15",
+    M="margin-left:1cm;margin-right:1.1cm",P=`margin-top:5pt;margin-bottom:5pt;${M};text-align:justify`,sT=t=>String(t||"").replace(/^(Le|La)\s+/,""),
+    sig=(n,t)=>`<td style="width:50%;text-align:center;vertical-align:top;padding:0"><div style="font-weight:bold;font-size:10pt">${esc(n)}</div><div style="font-style:italic;font-size:10pt">${esc(sT(t))}</div></td>`;
   op=op||paieOps(ym).find(o=>o.paieObj==="net");
+  /* mise en page du modèle retouché par le DAF (Ordre_de_virement_des_salaires_décembre_2026.doc, 18/12/2026) */
   return `<div style="${F};padding:6px 4px">
   ${lhHead()}
-  <p style="text-align:right;margin:14px 0 0">Cotonou, le ${dLong(op&&(op.dateEmission||op.dateSignature||op.date)||today())}</p>
-  <p style="margin:6px 0 0">N° ________ /${yy}/${esc(sg.sufOv)}</p>
-  <p style="margin:18px 0 0 55%">À Monsieur le Directeur<br>de ${esc(B.banque||bqName(cpt))}${B.agence?`<br>Agence ${esc(B.agence)}`:""}<br><u>${esc(B.ville||"Cotonou")}</u></p>
-  <p style="margin-top:26px"><b><u>Objet</u> : Ordre de virement des salaires du mois de ${esc(mois)}</b>${op?`<br><span style="padding-left:52px">Réf. : ordonnance de paiement n° ${esc(op.numero)}</span>`:""}</p>
-  <p style="margin-top:18px">Monsieur le Directeur,</p>
-  <p style="text-align:justify">Par le débit de notre compte n° <b>${esc(B.numero||"………………………………")}</b> ouvert dans vos livres, nous vous prions de bien vouloir virer la somme de <b>${esc(enLettres(tot))} (${fm0(tot)}) francs CFA</b>, représentant les salaires nets du mois de ${esc(mois)} de <b>${V.length}</b> agent${V.length>1?"s":""} de la Société BENIN TOURS S.A., au profit des bénéficiaires et sur les comptes figurant sur l'état nominatif ci-joint.</p>
-  <p style="text-align:justify">Nous vous saurions gré de bien vouloir exécuter ces virements dans les meilleurs délais.</p>
-  <p>Veuillez agréer, Monsieur le Directeur, l'expression de nos salutations distinguées.</p>
-  <table style="width:100%;font-size:11.5pt;margin-top:30px"><tr><td style="width:50%;font-weight:bold">${esc(sg.dafT)}</td><td style="font-weight:bold;text-align:right">${esc(sg.dgT)}</td></tr><tr><td style="height:85px"></td><td></td></tr><tr><td style="font-weight:bold;text-decoration:underline">${esc(sg.daf)}</td><td style="font-weight:bold;text-decoration:underline;text-align:right">${esc(sg.dg)}</td></tr></table>
-  <p style="margin-top:28px;font-size:10pt"><u>P.J.</u> : fichier des salaires à virer (${V.length} bénéficiaire${V.length>1?"s":""}).</p>
+  <p style="text-align:right;margin:18px 1.1cm 0 0">Cotonou, le ${dLong(op&&(op.dateEmission||op.dateSignature||op.date)||today())}</p>
+  <p style="margin:4.5pt 0 0 1cm">N° ________ /${yy}/${esc(sg.sufOv)}</p>
+  <p style="margin:13.5pt 0 0 10.5cm">À</p><p style="margin:13.5pt 0 0 10.5cm">Monsieur le Directeur<br>de ${esc(B.banque||bqName(cpt))}${B.agence?`<br>Agence ${esc(B.agence)}`:""}</p><p style="margin:27pt 0 0 10.5cm"><u>${esc(B.ville||"Cotonou")}</u></p>
+  <p style="margin-top:19.5pt;margin-bottom:5pt;${M}"><b><u>Objet</u> : Ordre de virement des salaires du mois de ${esc(mois)}</b>${op?`<br><span style="padding-left:52px">Réf. : ordonnance de paiement n° ${esc(op.numero)}</span>`:""}</p>
+  <p style="margin-top:13.5pt;margin-bottom:5pt;${M}">Monsieur le Directeur,</p>
+  <p style="${P}">Par le débit de notre compte n° <b>${esc(B.numero||"………………………………")}</b> ouvert dans vos livres, nous vous prions de bien vouloir virer la somme de <b>${esc(enLettres(tot))} (${fm0(tot)}) francs CFA</b>, représentant les salaires nets du mois de ${esc(mois)} de <b>${V.length}</b> agent${V.length>1?"s":""} de la Société BENIN TOURS S.A., au profit des bénéficiaires et sur les comptes figurant sur l'état nominatif ci-joint.</p>
+  <p style="${P}">Nous vous saurions gré de bien vouloir exécuter ces virements dans les meilleurs délais.</p>
+  <p style="${P};text-align:left">Veuillez agréer, Monsieur le Directeur, l'expression de nos salutations distinguées.</p>
+  <p style="margin:0;height:96px;line-height:96px">&nbsp;</p><table style="width:100%;border-collapse:collapse"><tr>${sig(sg.daf,sg.dafT)}${sig(sg.dg,sg.dgT)}</tr></table>
+  <p style="margin-top:42px;${M};font-size:10pt"><u>P.J.</u> : fichier des salaires à virer (${V.length} bénéficiaire${V.length>1?"s":""}).</p>
   ${lhBar("bt-bar")}</div>`;}
 function paieOrdVirDoc(ym,L,cpt,op){return `<style>@media print{.bt-lt>div{min-height:266mm;display:flex;flex-direction:column}.bt-lt .bt-bar{margin-top:auto!important}.bt-rl{position:relative;height:262mm;overflow:hidden}.bt-rl>div{position:absolute;top:260mm;left:0;width:258mm;transform:rotate(-90deg);transform-origin:top left}}</style><div class="bt-lt" style="page-break-after:always;break-after:page">${paieLettreDoc(ym,L,cpt,op)}</div><div class="bt-rl"><div>${paieVirDoc(ym,L,op)}</div></div>`;}
 /* import du classeur RH */
