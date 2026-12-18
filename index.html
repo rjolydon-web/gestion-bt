@@ -1434,7 +1434,7 @@ function etatDoc(x,type){const E=etatData(x,type),sg=signP(),names=(x.participan
   <table style="width:100%;font-size:11pt"><tr><td style="width:50%;font-weight:bold">${esc(sg.dafT)}</td><td style="font-weight:bold;text-align:right">${esc(sg.dgT)}</td></tr><tr><td style="height:70px"></td><td></td></tr><tr><td style="font-weight:bold;text-decoration:underline">${esc(sg.daf)}</td><td style="font-weight:bold;text-decoration:underline;text-align:right">${esc(sg.dg)}</td></tr></table></div>`;}
 function etatPanel(x){const t=S.etat&&S.etat.id===x.id?S.etat.type:null;if(!t)return "";const sg=signP(),E=etatData(x,t);
   const warn=t==="solde"&&!(x.reel||{}).retour?'<div class="msg warn">Le retour réel n\'est pas encore saisi : l\'état du solde reprend les dates prévues.</div>':t==="solde"&&!x.rapport?'<div class="msg warn">Le rapport de mission n\'est pas encore déposé : le solde ne devrait pas être payé.</div>':"";
-  return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>${t==="avance"?"État de paiement de l'avance":"État de paiement du solde"}</h2><div class="row"><button class="btn pri" id="etprint">Imprimer</button><button class="btn" id="etdoc">Télécharger pour Word</button><button class="btn sm" id="etclose">Fermer</button></div></div>${warn}
+  return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>${t==="avance"?"État de paiement de l'avance":"État de paiement du solde"} · mission ${esc(x.numero||"")}</h2><div class="row"><button class="btn pri" id="etprint">Imprimer</button><button class="btn" id="etdoc">Télécharger pour Word</button><button class="btn sm" id="etclose">Fermer</button></div></div>${warn}
   ${t==="avance"&&E.i.av>0?`<div class="muted" style="font-size:12px">Avance déjà versée : ${fm0(E.i.av)}. L'état reprend ce montant.</div>`:t==="avance"?`<div class="muted" style="font-size:12px">Avance calculée à 75 % des indemnités prévues. Enregistrez-la ensuite à l'étape 2.</div>`:""}
   <div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">${etatDoc(x,t)}</div>
   <details><summary class="muted" style="cursor:pointer">Signataires et référence</summary><div class="row" style="margin-top:8px"><label class="f" for="sg_dafT">Titre 1<input id="sg_dafT" value="${esc(sg.dafT)}"></label><label class="f" for="sg_daf">Nom 1<input id="sg_daf" value="${esc(sg.daf)}"></label><label class="f" for="sg_dgT">Titre 2<input id="sg_dgT" value="${esc(sg.dgT)}"></label><label class="f" for="sg_dg">Nom 2<input id="sg_dg" value="${esc(sg.dg)}"></label><label class="f" for="sg_suf">Suffixe du n°<input id="sg_suf" value="${esc(sg.suf)}"></label>${canWrite()?`<button class="btn" id="savesg">Enregistrer</button>`:""}</div></details></div>`;}
@@ -1444,7 +1444,7 @@ function bindEtat(m,on,x){
   m.querySelectorAll("[data-etat]").forEach(b=>b.addEventListener("click",()=>{S.etat={id:x.id,type:b.dataset.etat};force();window.scrollTo(0,0);printSoon("landscape");}));
   on("#etclose","click",()=>{S.etat=null;force();});
   on("#etprint","click",()=>printNow("landscape"));
-  on("#etdoc","click",()=>{const t=S.etat.type;saveFile(`Etat_${t}_${x.numero.replace(/[^A-Za-z0-9_-]/g,"-")}.doc`,`<html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:1.5cm}</style></head><body>${etatDoc(x,t)}</body></html>`);});
+  on("#etdoc","click",()=>{const t=S.etat.type;saveFile(docFile(),`<html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:1.5cm}</style></head><body>${etatDoc(x,t)}</body></html>`);});
   on("#savesg","click",async()=>{const d={};const o0=signP();["dafT","daf","dgT","dg","dgQ","ordN","ordQ","suf","cmT","cm","mg"].forEach(k=>{const e=$("#sg_"+k);d[k]=e?e.value.trim():(o0[k]||"");});try{await S.db.collection("parametres").doc("signataires").set(d);toast("Signataires enregistrés");}catch(e){toast("Refusé");}});}
 
 /* ---------- Financement du PTA ---------- */
@@ -1998,7 +1998,7 @@ function cgDecisionDoc(c){const a=S.pers.find(x=>x.mat===c.mat)||{},sg=signP(),s
   <table style="width:100%;margin-top:40px"><tr><td style="width:55%"></td><td style="text-align:center"><b>${esc(sg.dafT||"Le Directeur de l'Administration et des Finances")}</b><div style="height:80px"></div><b><u>${esc(sg.daf||"")}</u></b></td></tr></table>${ADR_L}</div>`;}
 function cgReprise(fin){const F=new Set(cgFeries()),x=new Date(fin+"T12:00:00");do{x.setDate(x.getDate()+1);}while(x.getDay()===0||F.has(x.toISOString().slice(0,10)));return x.toISOString().slice(0,10);}
 function cgPrintPanel(){const id=S.cgPr;if(!id)return "";const c=(S.cg||[]).find(x=>x.id===id);if(!c)return "";
-  return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>Décision de congé · ${esc(c.mat)}</h2><div class="row"><button class="btn pri" id="cg_print">Imprimer</button><button class="btn sm" id="cg_prx">Fermer</button></div></div><div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">${cgDecisionDoc(c)}</div></div>`;}
+  return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>Décision de congé · ${esc(c.mat)}${(a=>a?" "+esc(persNom(a)):"")(S.pers.find(x=>x.mat===c.mat))} · ${esc(String(c.debut||"").slice(0,4))}</h2><div class="row"><button class="btn pri" id="cg_print">Imprimer</button><button class="btn sm" id="cg_prx">Fermer</button></div></div><div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">${cgDecisionDoc(c)}</div></div>`;}
 function bindConges(m,on){const err=t=>{const b=$("#cg_err");if(b)b.innerHTML=`<div class="msg bad">${t}</div>`;else toast(t);};
   const rd=()=>{const e=S.cgEdit;if(!e)return;const g=i=>$("#"+i);e.mat=g("cg_mat").value;e.type=g("cg_type").value;e.debut=g("cg_d1").value;e.fin=g("cg_d2").value;e.jours=g("cg_j").value;e.interim=g("cg_int").value.trim();e.motif=g("cg_mot").value.trim();e.anticipe=g("cg_ant").checked;};
   on("#cg_new","click",()=>{S.cgEdit={mat:"",type:"annuel",debut:"",fin:"",jours:""};force();});
@@ -2420,7 +2420,7 @@ function vEtats(){const P=allPieces(),bN=bilanCompute(P),own=S.isOwner;
 function bindEtats(m,on){const SH=LDGI?LDGI.sheets:[],go=id=>{S.ldSh=id;S.ldEd=false;force();},i=SH.findIndex(s=>s.id===(S.ldSh||"ACTIF"));
   on("#ld_sh","change",e=>go(e.target.value));on("#ld_prev","click",()=>{if(i>0)go(SH[i-1].id);});on("#ld_next","click",()=>{if(i>=0&&i<SH.length-1)go(SH[i+1].id);});
   on("#ld_edit","click",()=>{S.ldEd=true;force();});on("#ld_cancel","click",()=>{S.ldEd=false;force();});
-  on("#ld_print","click",()=>printNow(i>=0&&ldWide(SH[i])?"landscape":"portrait"));
+  on("#ld_print","click",()=>printNow(i>=0&&ldWide(SH[i])?"landscape":"portrait",`Liasse DGI ${S.ex} ${i>=0?(SH[i].id==="GARDE"?"Page de garde":SH[i].t||SH[i].id):"complète"}`));
   on("#ld_save","click",async()=>{const man=liasseMan(),f=JSON.parse(JSON.stringify(man.f||{})),v=JSON.parse(JSON.stringify(man.v||{})),VV={};
     m.querySelectorAll("[data-ld]").forEach(e=>{const [code,line,fl]=e.dataset.ld.split("|"),o=f[code]||(f[code]={}),key=code==="GARDE"?fl:`${line}~${fl}`,val=code==="GARDE"?e.value.trim():ldNorm(fl,e.value);
       if(val===ldNorm(fl,e.dataset.o)&&!(key in o))return;o[key]=val;});
@@ -3111,17 +3111,22 @@ function bordereauDoc(L,num0){const sg=signP(),c=(L[0]||{}).compteBanque,B=bqP()
   <p style="margin-top:20px;border:1px solid #000;padding:8px;width:45%">Reçu par la banque le ……………………<br>Cachet et signature :<br><br><br></p></div>`;}
 function nextBord(){let mx=0;const re=new RegExp("^BE-"+S.ex+"-(\\d+)$");S.ord.forEach(o=>{const m=re.exec(o.bordereau||"");if(m)mx=Math.max(mx,+m[1]);});return `BE-${S.ex}-${String(mx+1).padStart(3,"0")}`;}
 function docSpec(){const p=S.pdoc;if(!p)return null;
-  if(p.type==="registre"){return {t:"Registre des ordonnances",h:registreDoc(ordFilt().slice().reverse()),o:"landscape",f:`Registre_OP_${S.ex}.doc`};}
+  if(p.type==="registre"){return {t:`Registre des ordonnances ${S.ex}`,h:registreDoc(ordFilt().slice().reverse()),o:"landscape",f:`Registre_OP_${S.ex}.doc`};}
   if(p.type==="bordereau"){const L=S.ord.filter(o=>p.ids.includes(o.id));p.num=p.num||nextBord();return {t:`Bordereau d'envoi ${p.num}`,h:bordMark(L)+bordereauDoc(L,p.num),o:"portrait",f:`Bordereau_${p.num}.doc`,bord:true};}
-  if(p.type==="rappro"){const R=rapData(S.rapC,S.rapM);return {t:"État de rapprochement bancaire",h:rapDoc2(R),o:"portrait",f:`Rapprochement_${S.rapC}_${S.rapM}.doc`};}
+  if(p.type==="rappro"){const R=rapData(S.rapC,S.rapM);return {t:`État de rapprochement bancaire · ${bqName(S.rapC)} · ${/^\d{4}-\d{2}$/.test(S.rapM||"")?ymLib(S.rapM):S.rapM||""}`,h:rapDoc2(R),o:"portrait",f:`Rapprochement_${S.rapC}_${S.rapM}.doc`};}
   if(p.type==="contrat"){const c=S.ctr.find(x=>x.id===S.ctrSel);if(!c)return null;return {t:`Fiche de suivi du contrat ${c.numero}`,h:ctrDoc(c),o:"portrait",f:`Contrat_${c.numero}.doc`};}
   const o=S.ord.find(x=>x.id===S.ordSel);if(!o)return null;
   const pm=projMark(o);
   return p.type==="ordonnance"?{t:`Ordonnance ${o.numero}`,h:pm+ordonnanceDoc(o),o:"portrait",f:`Ordonnance_${o.numero}.doc`}:p.type==="lettre"?(o.paieObj==="net"&&o.paie?{t:`Ordre de virement des salaires · ${o.numero}`,h:pm+paieOrdVirDoc(o.paie,paieLines(o.paie),o.compteBanque,o),o:"portrait",f:`Ordre_virement_salaires_${o.numero}.doc`}:{t:`Lettre à la banque · ${o.numero}`,h:pm+lettreBqDoc(o),o:"portrait",f:`Lettre_banque_${o.numero}.doc`}):{t:`Ordre de paiement ${o.numero}`,h:pm+ordreDoc(o),o:"portrait",f:`Ordre_${o.numero}.doc`};}
 function docPanel(){const p=S.pdoc;if(!p||(p.type==="rappro")!==(S.view==="rapprochement"))return "";const d=docSpec();if(!d)return "";return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>${esc(d.t)}</h2><div class="row"><button class="btn pri" id="pdprint">Imprimer</button><button class="btn" id="pddoc">Télécharger pour Word</button>${d.bord&&canWrite()?`<button class="btn" id="pdbord">Noter l'envoi sur les ordonnances</button>`:""}<button class="btn sm" id="pdclose">Fermer</button></div></div>
   <div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">${d.h}</div></div>`;}
+/* nom du fichier proposé par « Enregistrer au format PDF » (titre de la page) et par « Télécharger pour Word » : titre du document imprimé */
+const fileBase=t=>String(t||"Document").replace(/\(\d+\)/g," ").replace(/[ÉÈÊË]/g,"E").replace(/[ÀÂ]/g,"A").replace(/[ÎÏ]/g,"I").replace(/[ÔÖ]/g,"O").replace(/[ÙÛÜ]/g,"U").replace(/Ç/g,"C").replace(/[·•:\/\\|?*"<>«»,;]+/g," ").replace(/\s+/g," ").trim().replace(/ /g,"_").slice(0,120)||"Document";
+const perDates=(a,b)=>a.slice(5)==="01-01"&&b.slice(5)==="12-31"&&a.slice(0,4)===b.slice(0,4)?`exercice ${a.slice(0,4)}`:`du ${a.split("-").reverse().join("-")} au ${b.split("-").reverse().join("-")}`;
+function docTitle(){const src=$("#etatdoc"),pn=src&&src.closest(".panel"),h2=pn&&pn.querySelector("h2"),h1=document.querySelector(".head h1");return ((h2||h1||{}).textContent||document.title).trim();}
+const docFile=(t,ext=".doc")=>fileBase(t||docTitle())+ext;
 function printSoon(orient){setTimeout(()=>{if($("#etatdoc"))printNow(orient);},150);}
-function printNow(orient){const src=$("#etatdoc"),full=!!(src&&src.querySelector(".bt-pg"));const st=document.createElement("style");st.textContent=`@media print{@page{size:A4 ${orient};margin:0}}`;document.body.appendChild(st);
+function printNow(orient,name){const src=$("#etatdoc"),full=!!(src&&src.querySelector(".bt-pg")),t0=document.title;document.title=fileBase(name||docTitle());const st=document.createElement("style");st.textContent=`@media print{@page{size:A4 ${orient};margin:0}}`;document.body.appendChild(st);
   const dt=`Imprimé le ${new Date().toLocaleString("fr-FR",{day:"2-digit",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"})}`;let pz=$("#printzone");if(!pz){pz=document.createElement("div");pz.id="printzone";document.body.appendChild(pz);}
   if(!src)pz.innerHTML="";
   else if(full){src.querySelectorAll(".bt-pdate").forEach(e=>e.textContent=dt);pz.innerHTML=src.innerHTML;}
@@ -3130,12 +3135,12 @@ function printNow(orient){const src=$("#etatdoc"),full=!!(src&&src.querySelector
     pz.innerHTML=`<table class="pzt"><thead><tr><td><div style="height:12mm"></div></td></tr></thead><tbody><tr><td class="pzc">${src.innerHTML}</td></tr></tbody><tfoot><tr><td><div style="height:${ft?24:13}mm"></div></td></tr></tfoot></table><div class="pzf">${ft?ft.innerHTML:""}<div class="pzd">${dt}</div></div>`;
     pz.querySelectorAll(".pzc .bt-foot").forEach(e=>e.remove());}
   document.body.classList.add("printing");
-  try{window.print();}finally{setTimeout(()=>{document.body.classList.remove("printing");st.remove();},500);}}
+  try{window.print();}finally{setTimeout(()=>{document.body.classList.remove("printing");st.remove();document.title=t0;},500);}}
 function bindDoc(m,on){m.querySelectorAll("[data-pnow]").forEach(b=>b.addEventListener("click",ev=>{ev.stopPropagation();S.ordSel=b.dataset.oid;S.ordEdit=null;S.pdoc={type:b.dataset.pnow};force();window.scrollTo(0,0);printSoon("portrait");}));
   m.querySelectorAll("[data-pdoc]").forEach(b=>b.addEventListener("click",()=>{S.pdoc={type:b.dataset.pdoc};force();window.scrollTo(0,0);}));
   on("#pdclose","click",()=>{S.pdoc=null;force();});
-  on("#pdprint","click",()=>{const d=docSpec();if(d)printNow(d.o);});
-  on("#pddoc","click",()=>{const d=docSpec();if(d)saveFile(d.f.replace(/[^A-Za-z0-9_.-]/g,"-"),`<html><head><meta charset="utf-8"><style>@page{size:A4 ${d.o};margin:1.5cm}</style></head><body>${d.h}</body></html>`);});
+  on("#pdprint","click",()=>{const d=docSpec();if(d)printNow(d.o,d.t);});
+  on("#pddoc","click",()=>{const d=docSpec();if(d)saveFile(docFile(d.t),`<html><head><meta charset="utf-8"><style>@page{size:A4 ${d.o};margin:1.5cm}</style></head><body>${d.h}</body></html>`);});
   on("#pdbord","click",async()=>{const p=S.pdoc;for(const id of p.ids){const o=S.ord.find(x=>x.id===id);if(o)await ordUpd(o,{bordereau:`${p.num} du ${dfr(today())}`},`Transmise à la banque, bordereau ${p.num}`);}S.ordChk.clear();toast(`Bordereau ${p.num} noté sur ${p.ids.length} ordonnance(s)`);force();});}
 /* raccourcis depuis les engagements et les missions */
 function ordFromEng(e,f){const t=S.tiers.find(x=>x.code===e.beneficiaire||nNom(x.nom)===nNom(e.beneficiaire)),b=budEx().find(b=>b.code===e.code),R=factReste(e,f);
@@ -3255,8 +3260,8 @@ function bindBP(m,on){
   const b=S.bpSel&&S.bp.find(x=>x.id===S.bpSel);if(!b)return;
   on("#bp_edit","click",()=>{S.bpEdit=JSON.parse(JSON.stringify(b));S.bpEdit.lignes.forEach(l=>{["ht","paye"].forEach(k=>l[k]=l[k]===""||l[k]==null?"":String(l[k]));l.vals=(l.vals||[]).map(v=>v===""?"":String(v));});force();});
   on("#bp_ord","click",()=>ordFromBP(b));
-  on("#bp_print","click",()=>printNow("landscape"));
-  on("#bp_doc","click",()=>saveFile(`Bordereau_paiement_${b.numero}.doc`.replace(/[^A-Za-z0-9_.-]/g,"-"),`<html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:1.2cm}</style></head><body>${bpDoc(b)}</body></html>`));}
+  on("#bp_print","click",()=>printNow("landscape",`Bordereau de paiement ${b.numero}`));
+  on("#bp_doc","click",()=>saveFile(docFile(`Bordereau de paiement ${b.numero}`),`<html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:1.2cm}</style></head><body>${bpDoc(b)}</body></html>`));}
 
 /* ---------- Contrats et marchés ---------- */
 const uniqId=A=>{const m=new Map();A.forEach(x=>m.set(x.id,x));return [...m.values()];};
@@ -3585,7 +3590,7 @@ function paiePrintPanel(){const d=S.ppdoc;if(!d)return "";const ym=S.paieM,L=pai
   else if(d.type==="cout"){t=`Coût employeur · ${perLib(d.d1,d.d2)}`;h=paieCoutDoc(d.d1,d.d2,d.vo);}
   else if(d.type==="per"){const a=S.pers.find(x=>x.mat===d.mat)||{},B=[];let m=d.d1;while(m<=d.d2){const z=paieAll(m).find(x=>x.mat===d.mat);if(z)B.push([m,z]);const [yy,mm]=m.split("-").map(Number);m=mm===12?`${yy+1}-01`:`${yy}-${String(mm+1).padStart(2,"0")}`;}
     t=`Bulletins de ${persNom(a)} · ${ymLib(d.d1)} à ${ymLib(d.d2)} (${B.length})`;h=B.length?B.map(([m,z],i)=>`<div style="${i<B.length-1?"page-break-after:always;break-after:page;":""}">${bulletinDoc(m,z)}</div>`).join(""):`<p style="padding:16px">Aucun bulletin pour cet agent sur la période choisie (agent non payé ou hors période de présence).</p>`;}
-  else{const z=paieAll(ym).find(x=>(x.mkey||x.mat)===d.mat);if(!z)return "";t=`${z.stc?"Solde de tout compte":"Bulletin de paie"} · ${z.nom}`;h=bulletinDoc(ym,z);}
+  else{const z=paieAll(ym).find(x=>(x.mkey||x.mat)===d.mat);if(!z)return "";t=`${z.stc?"Solde de tout compte":"Bulletin de paie"} · ${z.nom} · ${ymLib(ym)}`;h=bulletinDoc(ym,z);}
   S.ppOrient=o;
   return `<div class="panel stack" style="margin-bottom:16px;border-color:var(--accent)"><div class="row" style="justify-content:space-between"><h2>${esc(t)}</h2><div class="row">${d.type==="ordvir"?`<label class="f" for="pp_cpt" style="min-width:220px">Compte débité<select id="pp_cpt">${TRESO.filter(isBank).map(c=>`<option value="${c}" ${c===paieCpt(ym)?"selected":""}>${esc(bqName(c))}${(bqP()[c]||{}).numero?" · "+esc(bqP()[c].numero):""}</option>`).join("")}</select></label>`:""}<button class="btn pri" id="pp_print">Imprimer</button><button class="btn" id="pp_doc">Télécharger pour Word</button><button class="btn sm" id="pp_close">Fermer</button></div></div>
    <div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px">${h}</div></div>`;}
@@ -3788,7 +3793,7 @@ function bindPaie(m,on){const err=t=>{const e=$("#pe_err")||$("#pe_msg");if(e)e.
   on("#pc_go","click",()=>{const q=pcRd();if(!q)return;S.ppdoc={type:"cout",...q};S.ppOrient="portrait";force();window.scrollTo(0,0);});
   on("#pc_x","click",()=>{const q=pcRd();if(!q)return;const R=paieCout(q.d1,q.d2,q.vo),r=[["mois","statut_paie","matricule","nom","poste","section","traitement","brut_imposable","indemnites_non_imposables","cnss_patronale","vps","charges_patronales","cout_employeur"]];R.M.forEach(x=>x.L.forEach(z=>r.push([x.ym,x.st,z.mat,z.nom,z.poste,z.section,z.stc?"solde de tout compte":"état du mois",nfx(z.brut),nfx(z.nonImp),nfx(z.cnssP),nfx(z.vps),nfx(num(z.cnssP)+num(z.vps)),nfx(z.cout)])));if(r.length<2)return toast("Aucune paie enregistrée sur la période.");dl(`BT_cout_employeur_${q.d1}_${q.d2}.csv`,r);});
   on("#pp_cpt","change",e=>{S.pvCpt=e.target.value;e.target.blur();force();});on("#pp_close","click",()=>{S.ppdoc=null;force();});
-  on("#pp_doc","click",()=>{const e=$("#etatdoc");if(e)saveFile(`Paie_${S.paieM}_${S.ppdoc.type}${S.ppdoc.mat?"_"+S.ppdoc.mat:""}.doc`.replace(/[^A-Za-z0-9_.-]/g,"-"),`<html><head><meta charset="utf-8"><style>@page{size:A4 ${S.ppOrient||"portrait"};margin:1.2cm}</style></head><body>${e.innerHTML}</body></html>`);});
+  on("#pp_doc","click",()=>{const e=$("#etatdoc");if(e)saveFile(docFile(),`<html><head><meta charset="utf-8"><style>@page{size:A4 ${S.ppOrient||"portrait"};margin:1.2cm}</style></head><body>${e.innerHTML}</body></html>`);});
   const ym=S.paieM,d=paieDoc(ym),setP=async up=>{try{if(d)await S.db.collection("paies").doc(ym).update(up);else await S.db.collection("paies").doc(ym).set({mois:ym,exercice:+ym.slice(0,4),statut:"Brouillon",vars:[],...up});return true;}catch(e){toast("Enregistrement refusé"+(e&&e.message?" : "+e.message:""));return false;}};
   m.querySelectorAll("[data-pman]").forEach(b=>b.addEventListener("click",()=>{S.pman=b.dataset.pman;S.pmo=null;force();window.scrollTo(0,0);}));
   const pmRead=()=>{const o=S.pmo;PM_F.forEach(([k])=>{const e=$("#pmn_"+k);if(e)o[k]=R0(num(e.value));});const mo=$("#pmn_motif");if(mo)o.motif=mo.value.trim();return o;};
@@ -4233,7 +4238,7 @@ function bindFact(m,on){
   on("#ff_x","click",()=>{S.fSel=null;S.fdoc=null;force();});
   m.querySelectorAll("[data-fdoc]").forEach(b=>b.addEventListener("click",()=>{S.fdoc={id:S.fSel,type:b.dataset.fdoc};force();setTimeout(()=>{const e=$("#etatdoc");if(e)e.scrollIntoView({behavior:"smooth"});},50);}));
   on("#fd_close","click",()=>{S.fdoc=null;force();});on("#fd_print","click",()=>printNow("portrait"));
-  on("#fd_doc","click",()=>{const e=$("#etatdoc"),d=S.fdoc&&(S.fact||[]).find(x=>x.id===S.fdoc.id);if(e&&d)saveFile(`${S.fdoc.type==="rel"?"Relance_":""}${d.numero||"Brouillon"}.doc`.replace(/[^A-Za-z0-9_.-]/g,"-"),`<html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:1.2cm}</style></head><body>${e.innerHTML}</body></html>`);});
+  on("#fd_doc","click",()=>{const e=$("#etatdoc"),d=S.fdoc&&(S.fact||[]).find(x=>x.id===S.fdoc.id);if(e&&d)saveFile(docFile(),`<html><head><meta charset="utf-8"><style>@page{size:A4 portrait;margin:1.2cm}</style></head><body>${e.innerHTML}</body></html>`);});
   if(!f)return;
   on("#ff_edit","click",()=>{S.fEdit=JSON.parse(JSON.stringify(f));S.fdoc=null;force();});
   on("#ff_del","click",async()=>{if(f.statut!=="Brouillon")return;if(!confirm(`Supprimer définitivement ${f.type==="proforma"?"la proforma "+f.numero:"ce brouillon de facture"} ?`))return;try{await S.db.collection("factures").doc(f.id).delete();if(f.proformaId){const p=(S.fact||[]).find(x=>x.id===f.proformaId);if(p&&p.factureId===f.id)await S.db.collection("factures").doc(p.id).update({factureId:"",statut:"Acceptée"});}S.fSel=null;S.fdoc=null;toast("Supprimé");force();}catch(x){toast("Refusé : "+(x.message||""));}});
@@ -4314,10 +4319,10 @@ function bind(){setTimeout(()=>{const m=$("#main");if(m)tiEnhance(m);},0);
       try{await S.db.collection("pieces").doc(S.edit.id).delete();toast("Pièce supprimée");S.edit=null;render();}catch(x){toast("Suppression refusée");}});
   }
   // GL & balance
-  ["glc","glc2","glf","glt","glv"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value.trim();force();}));on("#gl_print","click",()=>printNow("landscape"));
+  ["glc","glc2","glf","glt","glv"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value.trim();force();}));on("#gl_print","click",()=>{const {a,b,from,to}=glData();printNow("landscape",`${b?`Grand livre des comptes ${a} à ${b}`:`Grand livre du compte ${a}`} ${perDates(from,to)}`);});
   ["bf","bt"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));
   on("#ball","change",e=>{S.ball=e.target.checked;force();});
-  ["bniv","bval","bmode"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));on("#bal_print","click",()=>printNow("landscape"));
+  ["bniv","bval","bmode"].forEach(id=>on("#"+id,"change",e=>{S[id]=e.target.value;force();}));on("#bal_print","click",()=>printNow("landscape",`${(document.querySelector(".head h1")||{}).textContent||"Balance"} ${perDates(S.bf||`${S.ex}-01-01`,S.bt||`${S.ex}-12-31`)}`));
   on("#xgl","click",xGL);
   on("#xbal","click",xBal);on("#xbal2","click",xBal);on("#xbud","click",xBud);on("#xbud2","click",xBud);on("#xecr","click",xEcr);
   on("#xeng","click",()=>{const r=[["numero","date","exercice","ligne","beneficiaire","objet","reference","passation","engage","liquide","paye","statut"]];S.eng.forEach(e=>{const i=engInfo(e);r.push([e.numero,e.date,e.exercice,e.code,e.beneficiaire,e.objet,e.ref,e.passation,nfx(e.montant),nfx(i.q),nfx(i.p),i.st]);});dl(`BT_engagements_${S.ex}.csv`,r);});
