@@ -1398,7 +1398,7 @@ function enLettres(n){n=Math.round(Math.abs(n));if(n===0)return "zéro";
   const parts=[];const mi=Math.floor(n/1e9),m=Math.floor(n/1e6)%1000,k=Math.floor(n/1000)%1000,r=n%1000;
   if(mi)parts.push(c999(mi,true)+" milliard"+(mi>1?"s":""));if(m)parts.push(c999(m,true)+" million"+(m>1?"s":""));if(k)parts.push(k===1?"mille":c999(k,false)+" mille");if(r)parts.push(c999(r,true));
   return parts.join(" ");}
-const SIGN_DEF={daf:"Jolydon Régis Mahoussi TIKRY",dafT:"Le Directeur de l'Administration et des Finances",dg:"Sindé Gilles CHEKETE",dgT:"Le Directeur Général",dgQ:"Directeur Général de la Société BENIN TOURS S.A.",ordN:"TIKRY Jolydon Régis Mahoussi",ordQ:"Directeur de l'Administration et des Finances",suf:"PR/BT/DAF/RBF",sufOv:"BT/DG/DAF",cmT:"Le Responsable Comptabilité, Finances et Budget",cm:"Béréwa Crésus AZONSI",mg:""};
+const SIGN_DEF={daf:"Jolydon Régis Mahoussi TIKRY",dafT:"Le Directeur de l'Administration et des Finances",dg:"Sindé Gilles CHEKETE",dgT:"Le Directeur Général",dgQ:"Directeur Général de la Société BENIN TOURS S.A.",ordN:"TIKRY Jolydon Régis Mahoussi",ordQ:"Directeur de l'Administration et des Finances",suf:"PR/BT/DAF/RBF",sufOv:"SBT/DG/DAF",cmT:"Le Responsable Comptabilité, Finances et Budget",cm:"Béréwa Crésus AZONSI",mg:""};
 const signP=()=>({...SIGN_DEF,...((S.param||[]).find(p=>p.id==="signataires")||{})});
 function etatData(x,type){const i=misInfo(x),r=x.reel||{},P=x.participants||[],avT=i.av,pvT=i.pv.ind||1,rows=[];let tot={m:0,a:0,s:0};
   P.forEach((p,k)=>{const dp=(i.pv.det||[])[k]||{taux:0,jm:0,route:0,tr:0,ind:0},L=[];
