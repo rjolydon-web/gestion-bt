@@ -171,9 +171,9 @@ try {
   await pg.selectOption("#bmode", "");
   /* 7 bis. impression de la balance et du grand livre (window.print neutralisé, on lit la zone imprimée) */
   const imprime = async (btn, pdf) => {
-    await pg.evaluate(() => { window.__pr = 0; window.print = () => { window.__pr++; }; });
+    await pg.evaluate(() => { window.__pr = 0; window.__ti = ""; window.print = () => { window.__pr++; window.__ti = document.title; }; });
     await pg.click(btn);
-    const r = await pg.evaluate(() => ({ n: window.__pr, t: document.querySelector("#printzone").textContent.replace(/\s+/g, " "), logo: !!document.querySelector("#printzone .bt-phead img") }));
+    const r = await pg.evaluate(() => ({ n: window.__pr, ti: window.__ti, t: document.querySelector("#printzone").textContent.replace(/\s+/g, " "), logo: !!document.querySelector("#printzone .bt-phead img") }));
     if (pdf) { await pg.evaluate(() => document.body.classList.add("printing")); await pg.emulateMedia({ media: "print" }); await pg.pdf({ path: pdf, landscape: true, format: "A4", margin: { top: 0, bottom: 0, left: 0, right: 0 } }); await pg.emulateMedia({ media: "screen" }); await pg.evaluate(() => document.body.classList.remove("printing")); }
     await pg.evaluate(() => { document.querySelector("#printzone").innerHTML = ""; });
     return r;
@@ -181,6 +181,9 @@ try {
   await pg.waitForSelector("#bal_print");
   const pb = await imprime("#bal_print", process.env.PDFDIR && process.env.PDFDIR + "/balance.pdf");
   ok(pb.n === 1 && pb.logo && /Balance générale/.test(pb.t) && /Du 01\/01\/2026 au 31\/12\/2026/.test(pb.t) && /TOTAL GÉNÉRAL/.test(pb.t) && /Visa du DAF/.test(pb.t), "balance imprimée avec en-tête société, période et totaux");
+  ok(pb.ti === "Balance_générale_exercice_2026", `nom du PDF proposé pour la balance : ${pb.ti}`);
+  await pg.waitForTimeout(600);
+  ok(!/^Balance_/.test(await pg.title()), "titre de la page rétabli après l'impression");
   await pg.goto("http://127.0.0.1:8765/#grand-livre");
   await pg.waitForSelector("#glc");
   await pg.fill("#glc", "4111"); await pg.press("#glc", "Tab");
@@ -188,6 +191,7 @@ try {
   await pg.waitForFunction(() => /3 compte\(s\) mouvementé/.test(document.querySelector("#main").textContent), null, { timeout: 5000 });
   const pg1 = await imprime("#gl_print", process.env.PDFDIR && process.env.PDFDIR + "/grand_livre.pdf");
   ok(pg1.n === 1 && pg1.logo && /Grand livre des comptes 4111 à 4114ABDT/.test(pg1.t) && /4111ARTS/.test(pg1.t) && /4111SIMA/.test(pg1.t) && /4114ABDT/.test(pg1.t) && !/70611000/.test(pg1.t) && /TOTAL DE LA PLAGE \(3 comptes\)/.test(pg1.t), "grand livre d'une plage de comptes imprimé, compte par compte avec totaux");
+  ok(pg1.ti === "Grand_livre_des_comptes_4111_à_4114ABDT_exercice_2026", `nom du PDF proposé pour le grand livre : ${pg1.ti}`);
   await pg.fill("#glc2", ""); await pg.press("#glc2", "Tab");
   await pg.fill("#glc", "70611000"); await pg.press("#glc", "Tab");
   await pg.waitForFunction(() => /Grand livre du compte 70611000/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
@@ -312,6 +316,12 @@ try {
   /* 129 400 + 238 800 + 129 400 + 59 700 = 557 300 ; STC 59 700 */
   ok(/ÉTAT DU COÛT EMPLOYEUR/.test(e13) && /557\s300/.test(e13.replace(/[\u202f\u00a0]/g, " ")) && /59\s700/.test(e13.replace(/[\u202f\u00a0]/g, " ")) && /AGENT DEUX/.test(e13), "état du coût employeur janv.–févr. : total 557 300 dont solde de tout compte 59 700");
   if (process.env.SHOT6) await pg.screenshot({ path: process.env.SHOT6, fullPage: true });
+  /* nom du PDF proposé pour l'état de paie et les bulletins du mois */
+  await pg.evaluate(() => { window.__ti = []; window.print = () => { window.__ti.push(document.title); }; });
+  await pg.selectOption("#pm_m", "2026-01");
+  for (const k of ["etat", "tous"]) { await pg.click(`[data-ppdoc="${k}"]`); await pg.waitForTimeout(400); }
+  const ti13 = await pg.evaluate(() => window.__ti);
+  ok(ti13.join("|") === "Etat_de_paie_janvier_2026|Bulletins_de_paie_janvier_2026", `noms des PDF de paie : ${ti13.join(", ")}`);
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 
