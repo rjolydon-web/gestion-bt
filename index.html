@@ -2173,6 +2173,13 @@ function bilanCompute(P){const T=balTiers(P),A={},Am={},Pv={},used=new Set();
   const VP={};BP_ROWS.forEach(r=>{if(r[3]!=="T")VP[r[0]]=Pv[r[0]]||0;});BP_ROWS.forEach(r=>{if(r[3]==="T")VP[r[0]]=r[4].reduce((a,k)=>a+(VP[k]||0),0);});
   const nc=T.filter(x=>!/^[678]/.test(x.c)&&Math.abs(x.n)>0.5&&!used.has(x.c+"|"+x.t));
   return {VA,VP,cr,nc,ecart:Math.round(VA.BZ.n-VP.DZ)};}
+/* arrêté des états financiers : situation à une date (bilan, flux et notes cumulés du 01/01 à la date d'arrêté) ;
+   le début de période ne joue que sur le compte de résultat (charges et produits de la période choisie) */
+function ldPer(){const ex=S.ex,y0=`${ex}-01-01`,y1=`${ex}-12-31`,o=S.ldPer&&+S.ldPer.ex===+ex?S.ldPer:{},ok=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||"");
+  const to=ok(o.to)&&o.to>=y0&&o.to<=y1?o.to:y1,from=ok(o.from)&&o.from>=y0&&o.from<=to?o.from:y0,nm=(a,b)=>Math.max(1,Math.round((Date.parse(b)-Date.parse(a)+864e5)/(864e5*30.4375)));
+  return {ex,y0,y1,from,to,full:from===y0&&to===y1,cum:from===y0,mois:nm(y0,to),moisCR:nm(from,to)};}
+const ldP=()=>{const t=ldPer().to;return allPieces().filter(p=>String(p.date||"")<=t);};
+const ldPcr=()=>{const r=ldPer();return r.cum?ldP():allPieces().filter(p=>p.journal!=="AN"&&String(p.date||"")>=r.from&&String(p.date||"")<=r.to);};
 /* N-1 : exercice précédent s'il est chargé, à défaut l'ouverture (à-nouveaux) de l'exercice */
 function prevSet(){const P=piecesEx(S.ex-1);if(P.length)return {P,src:`exercice ${S.ex-1}`,cr:true};const AN=allPieces().filter(p=>p.journal==="AN");return {P:AN,src:`à-nouveaux du 01/01/${S.ex}`,cr:false};}
 function noteDetail(P,L,sens){const B={};balTiers(P).forEach(x=>{if(pre(x.c,L))B[x.c]=(B[x.c]||0)+(sens==="C"?-x.n:x.n);});return B;}
@@ -2222,7 +2229,7 @@ function dgiMvtVals(m,P){const [,,sens,Lm,T]=m,R={};const ln=c=>{let best=0,bl=0
   Object.values(R).forEach(r=>r.c=r.o+r.in-r.out);
   Object.keys(T).map(Number).sort((a,b)=>a-b).forEach(i=>{const z={};["o","in","out","c"].forEach(k=>{const V={};Object.entries(R).forEach(([j,r])=>V[j]=r[k]);z[k]=dgiTot(V,T[i]);});R[i]=z;});return R;}
 /* valeurs des notes pour le fichier XML et l'écran de contrôle */
-function dgiNotes(){const P=allPieces(),Q=prevSet(),out=[];
+function dgiNotes(){const P=ldP(),Q=prevSet(),out=[];
   DGI_MVT.forEach(m=>{const R=dgiMvtVals(m,P),lib=DGI_LIB[m[0]]||[];out.push({code:m[0],t:m[1],mvt:true,cols:m[5],L:lib.map((l,i)=>({i:i+1,l,v:R[i+1]||{o:0,in:0,out:0,c:0}}))});});
   DGI_NOTES.forEach(([code,t,sp])=>{const N=dgiNoteVals(sp,P),Qv=dgiNoteVals(sp,Q.P),res=/^NO_NOTE(2\d|30)/.test(code),cq=!res||Q.cr,lib=DGI_LIB[code]||[];
     out.push({code,t,sp,L:lib.map((l,i)=>({i:i+1,l,n:N[i+1]||0,q:cq?(Qv[i+1]||0):null}))});});
@@ -2308,18 +2315,19 @@ function ldLocked(code,line,f,cq){
     return [C.N,C.Q,C.V,C.P].includes(f)||(!!sp.A&&f===C.A&&!(sp.noA||[]).includes(+String(line).split("_").pop()));}
   return false;}
 /* tableaux calculés (comptabilité, fiches R1 à R3, note 2) au format du fichier XML */
-function liasseTabs(){const P=allPieces(),Q=prevSet(),a=bilanCompute(P),q=bilanCompute(Q.P),t=tftCompute(P,Q),L=liasseId(),ex=S.ex,T=[];
+function liasseTabs(){const P=ldP(),Q=prevSet(),a=bilanCompute(P),q=bilanCompute(Q.P),t=tftCompute(P,Q),L=liasseId(),ex=S.ex,T=[],per=ldPer();
+  const sh=d=>(ex-1)+String(d).slice(4),acr=per.cum?a.cr:crCompute(ldPcr()),qcr=!Q.cr||per.full?q.cr:crCompute(Q.P.filter(p=>String(p.date||"")>=sh(per.from)&&String(p.date||"")<=sh(per.to)));
   const R=v=>String(Math.round(v||0));
   const add=(code,lines)=>{lines=lines.filter(l=>l.k.length);if(lines.length)T.push({code,lines});};
-  const fr=tb=>{const out=[];if(tb==="NO_FR1A")out.push({l:"NO_FR1_ZA1",k:[["texte_1",dmy(ex+"-01-01")]]},{l:"NO_FR1_ZA2",k:[["texte_1",dmy(ex+"-12-31")]]});
+  const fr=tb=>{const out=[];if(tb==="NO_FR1A")out.push({l:"NO_FR1_ZA1",k:[["texte_1",dmy(ex+"-01-01")]]},{l:"NO_FR1_ZA2",k:[["texte_1",dmy(per.to)]]});
     LIASSE_F.filter(f=>f[2]===tb).forEach(f=>{const v=String(L[f[0]]||"").trim();if(v)out.push({l:f[3],k:[["texte_1",v.slice(0,500)]]});});
-    if(tb==="NO_FR1A")out.push({l:"NO_FR1_ZC",k:[["texte_1",dmy((ex-1)+"-12-31")]]},{l:"NO_FR1_ZD",k:[["texte_1","12"]]});return out;};
+    if(tb==="NO_FR1A")out.push({l:"NO_FR1_ZC",k:[["texte_1",dmy((ex-1)+"-12-31")]]},{l:"NO_FR1_ZD",k:[["texte_1",String(per.mois)]]});return out;};
   LIASSE_V.forEach(([k,code,,cols])=>{const rows=liasseVar(k).map(r=>({k:cols.map((c,i)=>{let v=(r[i]||"").slice(0,500);if(/^(montant|taux)/.test(c))v=String(num(v.replace(/\s/g,"").replace(",",".")));return [c,v];}).filter(z=>z[1]!==""&&z[1]!=="0"||/^montant/.test(z[0])&&z[1]!=="")}));
     if(rows.length)T.push({code,lines:rows,v:true});});
   add("NO_FR1A",fr("NO_FR1A"));add("NO_FR2A",fr("NO_FR2A"));
   add("NO_ACTIF",BA_ROWS.map(r=>({l:"NO_ACTIF_"+r[0],k:[["montant_1",R(a.VA[r[0]].b)],["montant_2",R(a.VA[r[0]].a)],["montant_3",R(a.VA[r[0]].n)],["montant_4",R(q.VA[r[0]].n)]]})));
   add("NO_PASSIF",BP_ROWS.map(r=>({l:"NO_PASSIF_"+r[0],k:[["montant_1",R(a.VP[r[0]])],["montant_2",R(q.VP[r[0]])]]})));
-  add("NO_RESULTAT",CR_ROWS.map(r=>({l:"NO_RESULTAT_"+r[0],k:[["montant_1",R(a.cr.V[r[0]])]].concat(Q.cr?[["montant_2",R(q.cr.V[r[0]])]]:[])})));
+  add("NO_RESULTAT",CR_ROWS.map(r=>({l:"NO_RESULTAT_"+r[0],k:[["montant_1",R(acr.V[r[0]])]].concat(Q.cr?[["montant_2",R(qcr.V[r[0]])]]:[])})));
   add("NO_TFT",TFT_ROWS.filter(r=>r[0][0]!=="_").map(r=>({l:"NO_TFT_"+r[0],k:[["montant_1",R(t.V[r[0]])]]})));
   const cf=(S.param||[]).find(p=>p.id==="annexe")||{};
   add("NO_NOTE2",N2_SEC.map(([k],i)=>({l:"NO_NOTE2_"+(i+1),k:[["texte_1",String(cf[k]||(N2_DEF[k]?N2_DEF[k](ex):"")).trim().slice(0,500)]].filter(z=>z[1])})));
@@ -2341,10 +2349,11 @@ function liasseXml(){const {M,V}=liasseData(),L=liasseId(),ex=S.ex,x=v=>String(v
     const out=lines.map(l=>{const z=o[l],k=ord(Object.keys(z)).filter(f=>String(z[f]).trim()!=="");return k.length?`<line><l>${l}</l>${k.map(f=>`<k><id>${f}</id><o>${x(String(z[f]).trim().slice(0,500))}</o></k>`).join("")}</line>`:"";}).join("");
     if(out)T.push(`<tab><idEdiType>${code}</idEdiType><data>${out}</data></tab>`);});
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<EDI><infos><rContribuable>${x(L.ifu)}</rContribuable><idImpotNature>LIASSE_NO</idImpotNature><idExercice>${ex}</idExercice></infos><tabs>${T.join("")}</tabs></EDI>\r\n`;}
-function dgiChecks(){const P=allPieces(),Q=prevSet(),b=bilanCompute(P),t=tftCompute(P,Q),L=liasseId(),E=[];
+function dgiChecks(){const P=ldP(),Q=prevSet(),b=bilanCompute(P),t=tftCompute(P,Q),L=liasseId(),E=[],per=ldPer();
   if(!/^\d{13}$/.test(L.ifu))E.push("L'IFU doit compter 13 chiffres (page de garde).");
   if(t.ecart)E.push(`Le tableau des flux de trésorerie présente un écart de contrôle de ${fm0(t.ecart)} : des mouvements d'immobilisations, de capitaux ou d'emprunts n'ont pas pu être rattachés à un flux.`);
-  if(!exClosed(S.ex))E.push(`L'exercice ${S.ex} n'est pas clôturé : les états restent provisoires.`);
+  if(!per.full)E.push(`Situation intermédiaire arrêtée au ${dmy(per.to)} : états provisoires, à ne pas déposer. Vérifiez que les écritures de fin de période (amortissements, charges à payer, produits à recevoir, charges constatées d'avance) sont passées jusqu'à cette date.`);
+  else if(!exClosed(S.ex))E.push(`L'exercice ${S.ex} n'est pas clôturé : les états restent provisoires.`);
   const miss=LIASSE_F.filter(f=>f[2]&&!L[f[0]]&&!["importateur","capacite","codepostal","repertoire","annee1","controle"].includes(f[0])).map(f=>f[1]);
   if(miss.length)E.push("Fiches R1 et R2 à compléter : "+miss.join(", ")+".");
   return E;}
@@ -2373,16 +2382,17 @@ function ldTab(code,D,ed){const t=LDGI.tables[code];if(!t)return "";
       return `<td style="${ldNum(f)?LD_BN:LD_B}${st}">${ed&&!lk?ldIn(`data-ld="${code}|${lc}|${f}"`,f,v,code):ldFmt(f,v)}</td>`;}).join("")}</tr>`;}).join("")}</table>`;}
 function ldApplicable(sh,D){if(sh.id==="NOTE 2")return true;return sh.tb.some(code=>{if(D.V[code]&&D.V[code].length)return true;
   return Object.values(D.M[code]||{}).some(z=>Object.entries(z).some(([f,v])=>ldNum(f)?Math.abs(num(v))>=0.5:String(v).trim()!==""));});}
-function ldEntete(sh){const L=liasseId(),ex=S.ex;
+function ldEntete(sh){const L=liasseId(),ex=S.ex,per=ldPer();
   return `<table style="width:100%;border-collapse:collapse;margin-bottom:4px;font-size:8.5pt"><tr><td>Dénomination sociale de l'entité : <b>${esc(L.denomination)}</b></td><td style="text-align:right">Sigle usuel : <b>${esc(L.sigle)}</b></td></tr>
-  <tr><td colspan="2">Adresse : ${esc(L.adresse)}</td></tr><tr><td>Identifiant fiscal unique (IFU) : <b>${esc(L.ifu)}</b></td><td style="text-align:right">Exercice clos le : <b>31/12/${ex}</b> · Durée (en mois) : <b>12</b></td></tr></table>
-  ${!exClosed(ex)?`<div style="text-align:center;font-size:8.5pt;color:#C00000">${allPieces().some(p=>p.statut!=="Validée")?"Document provisoire : des écritures sont encore en brouillard":"Document provisoire : exercice non clôturé"}</div>`:""}
+  <tr><td colspan="2">Adresse : ${esc(L.adresse)}</td></tr><tr><td>Identifiant fiscal unique (IFU) : <b>${esc(L.ifu)}</b></td><td style="text-align:right">${per.full?`Exercice clos le : <b>31/12/${ex}</b> · Durée (en mois) : <b>12</b>`:`Situation arrêtée au : <b>${dmy(per.to)}</b> · Durée (en mois) : <b>${per.mois}</b>`}</td></tr></table>
+  ${per.full?"":`<div style="text-align:center;font-size:9pt;font-weight:bold">Situation intermédiaire de l'exercice ${ex} arrêtée au ${dmy(per.to)}${/RESULTAT/.test(sh.tb.join(" "))?` · compte de résultat du ${dmy(per.from)} au ${dmy(per.to)}`:""}</div>`}
+  ${!exClosed(ex)||!per.full?`<div style="text-align:center;font-size:8.5pt;color:#C00000">${ldP().some(p=>p.statut!=="Validée")?"Document provisoire : des écritures sont encore en brouillard":"Document provisoire : exercice non clôturé"}</div>`:""}
   <div style="text-align:center;font-weight:bold;font-size:11.5pt;margin:6px 0">${esc(sh.t)}</div>`;}
-function ldGarde(ed){const L=liasseId(),g=(liasseMan().f||{}).GARDE||{},ex=S.ex,c="text-align:center",fld=(k,v,w)=>ed?`<input data-ld="GARDE||${k}" data-o="${esc(v)}" value="${esc(v)}" style="width:${w||"60%"}">`:`<b>${esc(v)||'<span style="color:#C00000">à renseigner</span>'}</b>`;
+function ldGarde(ed){const L=liasseId(),g=(liasseMan().f||{}).GARDE||{},ex=S.ex,per=ldPer(),c="text-align:center",fld=(k,v,w)=>ed?`<input data-ld="GARDE||${k}" data-o="${esc(v)}" value="${esc(v)}" style="width:${w||"60%"}">`:`<b>${esc(v)||'<span style="color:#C00000">à renseigner</span>'}</b>`;
   return `<div style="font-size:10pt;line-height:1.5"><div style="font-weight:bold">RÉPUBLIQUE DU BÉNIN<br>MINISTÈRE DE L'ÉCONOMIE ET DES FINANCES<br>DIRECTION GÉNÉRALE DES IMPÔTS</div>
   <div style="${c};margin:18px 0 6px">CENTRE DE DÉPÔT DE : ${fld("centre",g.centre||"","40%")}</div>
   <div style="${c};font-weight:bold;font-size:15pt;margin:22px 0 8px;border:2px solid #000;padding:10px">ÉTATS FINANCIERS NORMALISÉS<br>SYSTÈME COMPTABLE OHADA (SYSCOHADA)</div>
-  <div style="${c};font-weight:bold;font-size:12pt;margin:12px 0 18px">EXERCICE CLOS LE 31/12/${ex}</div>
+  <div style="${c};font-weight:bold;font-size:12pt;margin:12px 0 18px">${per.full?`EXERCICE CLOS LE 31/12/${ex}`:`SITUATION INTERMÉDIAIRE ARRÊTÉE AU ${dmy(per.to)}<br><span style="font-size:10pt">Exercice ${ex} · ${per.cum?`du 01/01/${ex} au ${dmy(per.to)}`:`compte de résultat du ${dmy(per.from)} au ${dmy(per.to)}`} · document provisoire</span>`}</div>
   <div style="font-weight:bold;${c};margin-bottom:6px">DÉSIGNATION DE L'ENTITÉ</div>
   <table style="width:100%;border-collapse:collapse"><tr><td style="${LD_B};width:38%">DÉNOMINATION SOCIALE :<br><span style="font-size:8pt">(ou nom et prénoms de l'exploitant)</span></td><td style="${LD_B}">${fld("denomination",L.denomination)}</td></tr>
   <tr><td style="${LD_B}">SIGLE USUEL :</td><td style="${LD_B}">${fld("sigle",L.sigle)}</td></tr><tr><td style="${LD_B}">ADRESSE COMPLÈTE :</td><td style="${LD_B}">${esc(L.adresse)}${ed?' <span class="muted" style="font-size:8pt">(fiche R1)</span>':""}</td></tr>
@@ -2400,27 +2410,37 @@ const ldWide=sh=>sh.tb.some(c=>LDGI.tables[c]&&LDGI.tables[c].c.length>5);
 const LD_PB=`<div style="page-break-after:always;break-after:page"></div>`;
 function ldNom(sh,D){const n=sh.id==="GARDE"?"Page de garde":sh.t;return /^NOTE/.test(sh.id)&&!ldApplicable(sh,D)?n+" (N/A)":n;}
 
-function vEtats(){const P=allPieces(),bN=bilanCompute(P),own=S.isOwner;
+function vEtats(){const P=ldP(),bN=bilanCompute(P),own=S.isOwner,per=ldPer();
   const hd=head(`États financiers ${S.ex}`,`Liasse de la DGI (états financiers normalisés, système normal) : seul modèle de présentation des états financiers. Les montants sont calculés à partir des écritures de l'exercice${own?" ; les autres renseignements se saisissent avec « Modifier »":""}.`);
   if(!LDGI)return hd+`<div class="panel">Chargement du modèle de la liasse DGI…</div>`;
-  const D=liasseData(),SH=LDGI.sheets,sh=S.ldSh||"ACTIF",i=SH.findIndex(s=>s.id===sh),ed=!!S.ldEd&&own&&i>=0&&sh!=="FICHE R4";
+  const D=liasseData(),SH=LDGI.sheets,sh=S.ldSh||"ACTIF",i=SH.findIndex(s=>s.id===sh),ed=!!S.ldEd&&own&&per.full&&i>=0&&sh!=="FICHE R4";
   const diag=[],br=P.filter(p=>p.statut!=="Validée").length;if(br)diag.push(`${br} pièce(s) en brouillard : les états restent provisoires tant qu'elles ne sont pas validées.`);
   if(bN.ecart)diag.push(`Le bilan n'est pas équilibré : écart de ${fm0(bN.ecart)} entre l'actif et le passif. Vérifiez la balance (pièces déséquilibrées ou comptes non classés).`);
   if(bN.nc.length)diag.push(`Comptes non classés dans le bilan : ${bN.nc.map(x=>`${x.c}${x.t?" "+x.t:""} (${fm0(x.n)})`).join(", ")}.`);
   if(bN.cr.nc.length)diag.push(`Comptes de gestion non classés : ${bN.cr.nc.map(x=>`${x.c} (${fm0(x.n)})`).join(", ")}.`);
   if(Math.round(bN.cr.V.XI-bN.cr.res))diag.push(`Le résultat du compte de résultat (${fm0(bN.cr.V.XI)}) diffère du solde des classes 6 à 8 (${fm0(bN.cr.res)}).`);
   const E=diag.concat(dgiChecks());
-  return hd+`<div class="panel stack"><div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="ld_prev" ${i<=0||ed?"disabled":""} title="Onglet précédent">‹</button>
+  const fins=[];for(let k=1;k<=12;k++){const d=new Date(Date.UTC(S.ex,k,0)).toISOString().slice(0,10);fins.push(d);}
+  return hd+`<div class="panel row" style="flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:12px">
+   <label class="f" for="ld_to" style="flex:0 1 200px">Situation arrêtée au<input type="date" id="ld_to" value="${per.to}" min="${per.y0}" max="${per.y1}" ${ed?"disabled":""}></label>
+   <label class="f" for="ld_fm" style="flex:0 1 200px">ou fin de mois<select id="ld_fm" ${ed?"disabled":""}><option value="">—</option>${fins.map(d=>`<option value="${d}" ${d===per.to?"selected":""}>${dmy(d)}</option>`).join("")}</select></label>
+   <label class="f" for="ld_from" style="flex:0 1 220px">Compte de résultat à partir du<input type="date" id="ld_from" value="${per.from}" min="${per.y0}" max="${per.to}" ${ed?"disabled":""}></label>
+   ${per.full?"":`<button class="btn" id="ld_full">Exercice complet (31/12/${S.ex})</button>`}
+   <div class="muted" style="flex:1 1 100%;font-size:12px">${per.full?`Exercice complet du 01/01/${S.ex} au 31/12/${S.ex}. Choisissez une date d'arrêté pour une situation intermédiaire.`:`Bilan, flux de trésorerie et notes : cumul du 01/01/${S.ex} au ${dmy(per.to)}. Compte de résultat : du ${dmy(per.from)} au ${dmy(per.to)}${per.cum?"":` (le résultat du bilan reste celui du 01/01/${S.ex} au ${dmy(per.to)})`}. Saisie de la liasse et fichier XML : exercice complet seulement.`}</div></div>
+  <div class="panel stack"><div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="ld_prev" ${i<=0||ed?"disabled":""} title="Onglet précédent">‹</button>
   <select id="ld_sh" ${ed?"disabled":""} style="max-width:440px">${SH.map(s=>`<option value="${esc(s.id)}" ${s.id===sh?"selected":""}>${esc(ldNom(s,D))}</option>`).join("")}<option value="TOUT" ${sh==="TOUT"?"selected":""}>Liasse complète (notes applicables)</option></select>
   <button class="btn" id="ld_next" ${i<0||i>=SH.length-1||ed?"disabled":""} title="Onglet suivant">›</button><span style="flex:1"></span>
-  ${ed?`<button class="btn pri" id="ld_save">Enregistrer</button><button class="btn" id="ld_cancel">Annuler</button>`:`${own&&i>=0&&sh!=="FICHE R4"?`<button class="btn" id="ld_edit">Modifier</button>`:""}<button class="btn" id="ld_print">Imprimer</button><button class="btn pri" id="dgi_xml">Fichier XML (e-services DGI)</button>`}</div>
+  ${ed?`<button class="btn pri" id="ld_save">Enregistrer</button><button class="btn" id="ld_cancel">Annuler</button>`:`${own&&per.full&&i>=0&&sh!=="FICHE R4"?`<button class="btn" id="ld_edit">Modifier</button>`:""}<button class="btn${per.full?"":" pri"}" id="ld_print">Imprimer</button>${per.full?`<button class="btn pri" id="dgi_xml">Fichier XML (e-services DGI)</button>`:""}`}</div>
   ${ed?`<div class="msg" style="font-size:13px">Saisissez les cellules ouvertes. Les cellules affichées sans champ sont calculées à partir des comptes : corrigez les écritures pour les modifier. Une ligne vidée est supprimée.</div>`:""}
-  <div class="msg ${E.length?"warn":"ok"}" style="font-size:13px">${E.length?"Points à revoir avant le dépôt :<br>"+E.map(esc).join("<br>"):"Contrôles satisfaits : bilan équilibré, tous les comptes classés, liasse prête pour le dépôt."}</div>
+  <div class="msg ${E.length?"warn":"ok"}" style="font-size:13px">${E.length?(per.full?"Points à revoir avant le dépôt :":"Points à noter :")+"<br>"+E.map(esc).join("<br>"):"Contrôles satisfaits : bilan équilibré, tous les comptes classés, liasse prête pour le dépôt."}</div>
   <div id="etatdoc" style="overflow-x:auto;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;color:#000">${i<0?[SH[0]].concat(SH.slice(1).filter(s=>!/^NOTE/.test(s.id)||ldApplicable(s,D))).map(s=>`<div>${ldPage(s,D,false)}</div>`).join(LD_PB):ldPage(SH[i],D,ed)}</div></div>`;}
 function bindEtats(m,on){const SH=LDGI?LDGI.sheets:[],go=id=>{S.ldSh=id;S.ldEd=false;force();},i=SH.findIndex(s=>s.id===(S.ldSh||"ACTIF"));
   on("#ld_sh","change",e=>go(e.target.value));on("#ld_prev","click",()=>{if(i>0)go(SH[i-1].id);});on("#ld_next","click",()=>{if(i>=0&&i<SH.length-1)go(SH[i+1].id);});
+  const setPer=(k,v)=>{const p=ldPer(),o={ex:S.ex,from:p.from,to:p.to};o[k]=v;if(o.from>o.to)o.from=`${S.ex}-01-01`;S.ldPer=o;S.ldEd=false;force();};
+  on("#ld_to","change",e=>{if(e.target.value)setPer("to",e.target.value);});on("#ld_fm","change",e=>{if(e.target.value)setPer("to",e.target.value);});
+  on("#ld_from","change",e=>setPer("from",e.target.value||`${S.ex}-01-01`));on("#ld_full","click",()=>{S.ldPer=null;force();});
   on("#ld_edit","click",()=>{S.ldEd=true;force();});on("#ld_cancel","click",()=>{S.ldEd=false;force();});
-  on("#ld_print","click",()=>printNow(i>=0&&ldWide(SH[i])?"landscape":"portrait",`Liasse DGI ${S.ex} ${i>=0?(SH[i].id==="GARDE"?"Page de garde":SH[i].t||SH[i].id):"complète"}`));
+  on("#ld_print","click",()=>printNow(i>=0&&ldWide(SH[i])?"landscape":"portrait",`${ldPer().full?`Liasse DGI ${S.ex}`:`Situation au ${ldPer().to.split("-").reverse().join("-")}`} ${i>=0?(SH[i].id==="GARDE"?"Page de garde":SH[i].t||SH[i].id):"complète"}`));
   on("#ld_save","click",async()=>{const man=liasseMan(),f=JSON.parse(JSON.stringify(man.f||{})),v=JSON.parse(JSON.stringify(man.v||{})),VV={};
     m.querySelectorAll("[data-ld]").forEach(e=>{const [code,line,fl]=e.dataset.ld.split("|"),o=f[code]||(f[code]={}),key=code==="GARDE"?fl:`${line}~${fl}`,val=code==="GARDE"?e.value.trim():ldNorm(fl,e.value);
       if(val===ldNorm(fl,e.dataset.o)&&!(key in o))return;o[key]=val;});
