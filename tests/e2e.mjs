@@ -247,6 +247,23 @@ try {
     && xml.includes("<tab><idEdiType>NO_FR2B</idEdiType><data><line><k><id>texte_1</id>"), "fichier XML : notes 7 et 21 calculées, activités de la fiche R2");
   ok(xml.includes("<tab><idEdiType>NO_FR3A</idEdiType><data><line><k><id>texte_1</id><o>AGOSSOU Jean</o></k><k><id>texte_4</id><o>Directeur général</o></k></line>")
     && xml.includes("<line><l>NO_NOTE35_1</l><k><id>texte_1</id><o>Effectif stable, 13 salariés</o></k></line>"), "fichier XML : dirigeants (fiche R3) et note 35 saisis dans la liasse");
+  /* 9 bis. situation intermédiaire : arrêté à une date, compte de résultat sur une période */
+  const ldRows = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll("#etatdoc tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim())).filter(c => c.length >= 4 && /^[A-Z]{2}$/.test(c[0])).map(c => [c[0], c[3]])));
+  await pg.selectOption("#ld_sh", "RESULTAT");
+  await pg.fill("#ld_to", "2026-03-06"); await pg.dispatchEvent("#ld_to", "change");
+  await pg.waitForFunction(() => /Situation arrêtée au : 06\/03\/2026/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
+  let rs = await ldRows();
+  ok(rs.TC === "1 500" && rs.XI === "1 500" && !(await pg.$("#dgi_xml")) && !(await pg.$("#ld_edit")), `situation au 06/03/2026 : produits 1 500, résultat 1 500, ni saisie ni XML (${rs.TC}/${rs.XI})`);
+  await pg.fill("#ld_from", "2026-03-06"); await pg.dispatchEvent("#ld_from", "change");
+  await pg.selectOption("#ld_fm", "2026-03-31");
+  await pg.waitForFunction(() => /compte de résultat du 06\/03\/2026 au 31\/03\/2026/.test(document.querySelector("#etatdoc").textContent), null, { timeout: 5000 });
+  rs = await ldRows();
+  await pg.selectOption("#ld_sh", "PASSIF");
+  const ps = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll("#etatdoc tr")].map(t => [...t.cells].map(c => c.textContent.replace(/\s+/g, " ").trim())).filter(c => /^[A-Z]{2}$/.test(c[0])).map(c => [c[0], c[3]])));
+  ok(rs.TC === "800" && rs.XI === "800" && ps.CJ === "1 800", `compte de résultat du 06/03 au 31/03 = 800, résultat du bilan au 31/03 = 1 800 (${rs.TC}/${ps.CJ})`);
+  await pg.click("#ld_full");
+  await pg.waitForSelector("#dgi_xml", { timeout: 5000 });
+  ok(/Exercice clos le : 31\/12\/2026/.test(await pg.textContent("#etatdoc")), "retour à l'exercice complet");
   /* 10. déclaration de TVA */
   await admin(async db => {
     await setDoc(doc(db, "pieces/t1"), { journal: "VTE", numero: "VTE-2026-0010", date: "2026-05-10", exercice: 2026, statut: "Validée", creePar: U.nelly, lignes: [{ compte: "4111ARTS", debit: 1180, credit: 0 }, { compte: "70611000", debit: 0, credit: 1000 }, { compte: "44321000", debit: 0, credit: 180 }] });
