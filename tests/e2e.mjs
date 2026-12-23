@@ -322,6 +322,31 @@ try {
   for (const k of ["etat", "tous"]) { await pg.click(`[data-ppdoc="${k}"]`); await pg.waitForTimeout(400); }
   const ti13 = await pg.evaluate(() => window.__ti);
   ok(ti13.join("|") === "Etat_de_paie_janvier_2026|Bulletins_de_paie_janvier_2026", `noms des PDF de paie : ${ti13.join(", ")}`);
+  /* fiches de paie d'un employé sur une période à cheval sur deux années */
+  await admin(async db => {
+    await setDoc(doc(db, "personnel/x1"), { mat: "EBT-001", nom: "AGENT", prenoms: "UN", regime: "Salarié", entree: "2025-12-01" });
+    await setDoc(doc(db, "personnel/x2"), { mat: "EBT-002", nom: "AGENT", prenoms: "DEUX", regime: "Salarié", entree: "2026-01-01", sortie: "2026-02-10" });
+    await setDoc(doc(db, "paies/2025-12"), { mois: "2025-12", exercice: 2025, statut: "Validée", lignes: [LG("EBT-001", "AGENT UN", 90000, 0, 13860, 3600)] });
+    await setDoc(doc(db, "paies/2026-02"), { mois: "2026-02", exercice: 2026, statut: "Validée", lignes: [LG("EBT-001", "AGENT UN", 100000, 10000, 15400, 4000), LG("EBT-002", "AGENT DEUX", 40000, 0, 6160, 1600)], lignesStc: [{ ...LG("EBT-002", "AGENT DEUX", 50000, 0, 7700, 2000, true), mkey: "EBT-002#cg", cgSepL: true }] });
+  });
+  await pg.waitForSelector('#pb_d1 option[value="2025-12"]', { state: "attached", timeout: 15000 });
+  const fiches = async (mat, d1, d2) => {
+    await pg.evaluate(() => { window.__ti = []; });
+    await pg.selectOption("#pb_mat", mat); await pg.selectOption("#pb_d1", d1); await pg.selectOption("#pb_d2", d2);
+    await pg.click("#pb_go"); await pg.waitForTimeout(500);
+    return pg.evaluate(() => ({ ti: window.__ti.join("|"), n: document.querySelectorAll("#etatdoc .bt-pg").length, txt: document.querySelector("#etatdoc").textContent, msg: (document.querySelector("#etatdoc").closest(".panel").querySelector(".msg") || {}).textContent || "" }));
+  };
+  const f1 = await fiches("EBT-001", "2025-12", "2026-02");
+  ok(f1.n === 3 && f1.ti === "Bulletins_de_AGENT_UN_décembre_2025_à_février_2026" && !f1.msg && /DÉCEMBRE 2025[^]*JANVIER 2026[^]*FÉVRIER 2026/.test(f1.txt) && !/AGENT DEUX/.test(f1.txt), `fiches d'un employé déc. 2025 – févr. 2026 : ${f1.n} fiches, ${f1.ti}`);
+  if (process.env.PDF7) { await pg.evaluate(() => document.body.classList.add("printing")); await pg.pdf({ path: process.env.PDF7, preferCSSPageSize: true }); await pg.evaluate(() => document.body.classList.remove("printing")); }
+  const f2 = await fiches("EBT-001", "2026-04", "2026-01");
+  ok(f2.n === 2 && f2.ti === "" && /2 mois sans fiche : mars 2026, avril 2026 \(paie du mois non enregistrée\)/.test(f2.msg), `mois manquants signalés avant l'impression, mois inversés remis en ordre (${f2.msg})`);
+  ok(await pg.evaluate(() => { const r = [...document.querySelectorAll(".msg")].find(e => /sans fiche/.test(e.textContent)).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "avertissement visible à l'écran après le clic");
+  if (process.env.SHOT7) await pg.screenshot({ path: process.env.SHOT7 });
+  await pg.click("#pp_print"); await pg.waitForTimeout(300);
+  ok((await pg.evaluate(() => window.__ti.length)) === 1, "impression possible malgré les mois manquants, par le bouton « Imprimer »");
+  const f3 = await fiches("EBT-002", "2025-12", "2026-03");
+  ok(f3.n === 3 && f3.ti !== "" && /Hors de la période de présence[^]*décembre 2025, mars 2026/.test(f3.msg) && !/incomplète/.test(f3.msg), `départ : fiche de salaire et solde de tout compte du même mois (${f3.n} fiches ; ${f3.msg})`);
   if (process.env.SHOT) { await pg.selectOption("#bniv", "99"); await pg.waitForTimeout(400); await pg.screenshot({ path: process.env.SHOT, fullPage: true }); }
   await pg.context().close();
 
