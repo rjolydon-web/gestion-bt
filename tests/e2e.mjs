@@ -346,4 +346,35 @@ try {
   const P13 = await admin(async db => (await getDocs(collection(db, "pieces"))).docs.map(d => d.data()).filter(p => p.ref === "CSV1"));
   ok(P13.length === 1 && P13[0].creePar === U.cresus && P13[0].reprise === false && P13[0].statut !== "Validée" && P13[0].lignes.length === 2, `Crésus charge une pièce CSV, au brouillard et à son nom (${t13})`);
   await pg.context().close();
+
+  /* 14. congés en jours ouvrés, jours fériés du Bénin, reprise des congés déjà enregistrés */
+  await admin(async db => {
+    await setDoc(doc(db, "personnel/ag1"), { mat: "EBT-001", nom: "UN", prenoms: "Agent", regime: "Salarié", entree: "2025-01-06", net: 300000 });
+    /* 11 au 27 mai 2026 : 15 jours dans l'ancien décompte ; 10 jours ouvrés (14, 25 et 27 mai fériés) */
+    await setDoc(doc(db, "conges/anc"), { mat: "EBT-001", type: "annuel", debut: "2026-05-11", fin: "2026-05-27", jours: 15, statut: "Approuvé", annee: 2026, creePar: U.nelly });
+    await setDoc(doc(db, "conges/demi"), { mat: "EBT-001", type: "annuel", debut: "2026-06-01", fin: "2026-06-01", jours: 0.5, statut: "Approuvé", annee: 2026, creePar: U.nelly });
+  });
+  pg = await session("daf");
+  await pg.goto("http://127.0.0.1:8765/#paie"); await pg.click('button:has-text("Congés")');
+  await pg.waitForSelector("#cg_ecarts", { timeout: 15000 });
+  const F14 = await pg.evaluate(() => feriesAn(2026).map(f => f[0]).join(" "));
+  ok(F14 === "2026-01-01 2026-01-08 2026-01-09 2026-03-20 2026-04-06 2026-05-01 2026-05-14 2026-05-25 2026-05-27 2026-08-01 2026-08-15 2026-08-25 2026-11-01 2026-12-25", `jours fériés 2026 (${F14})`);
+  const C14 = await pg.evaluate(() => ({ sem: joursOuvr("2026-06-01", "2026-06-07"), noel: joursOuvr("2026-12-21", "2027-01-08"), we: joursOuvr("2026-06-06", "2026-06-07"), rep: cgReprise("2026-05-22"), rep2: cgReprise("2026-12-24"), v27: feriesAn(2027).slice(0, 3).map(f => f[0]).join(" ") }));
+  ok(C14.sem === 5 && C14.we === 0 && C14.noel === 11 && C14.rep === "2026-05-26" && C14.rep2 === "2026-12-28" && C14.v27 === "2027-01-01 2027-01-07 2027-01-08", `décompte et date de reprise (${JSON.stringify(C14)})`);
+  const j14 = async id => admin(async db => (await getDoc(doc(db, "conges/" + id))).data());
+  ok((await j14("anc")).jours === 15, "congé existant inchangé tant qu'il n'est pas corrigé");
+  if (process.env.SHOT14) await pg.screenshot({ path: process.env.SHOT14, fullPage: true });
+  await pg.click('[data-cgcor="anc"]'); await pg.click('[data-cgcor="anc"]');
+  await pg.waitForFunction(() => !document.querySelector('[data-cgcor="anc"]'), null, { timeout: 10000 });
+  const a14 = await j14("anc"); ok(a14.jours === 10 && a14.correction.avant === 15 && a14.statut === "Approuvé", "congé existant corrigé sur demande : 15 → 10 jours, ancienne valeur conservée");
+  await pg.click('[data-cgkeep="demi"]'); await pg.click('[data-cgkeep="demi"]');
+  await pg.waitForFunction(() => !document.querySelector("#cg_ecarts"), null, { timeout: 10000 });
+  ok((await j14("demi")).jours === 0.5, "demi-journée conservée");
+  await pg.click("#cg_new"); await pg.selectOption("#cg_mat", "EBT-001"); await pg.fill("#cg_d1", "2026-12-21"); await pg.fill("#cg_d2", "2026-12-31"); await pg.dispatchEvent("#cg_d2", "change");
+  ok(await pg.inputValue("#cg_j") === "8" && /Noël/.test(await pg.textContent("#cg_calc")), `demande du 21 au 31/12/2026 : 8 jours (${await pg.textContent("#cg_calc")})`);
+  if (process.env.SHOT14) await pg.screenshot({ path: process.env.SHOT14.replace(".png", "_form.png") });
+  await pg.click("#cg_save"); await toastRe("enregistrée");
+  await pg.evaluate(() => S.db.collection("parametres").doc("paie").set({ feries: "2026-06-02, -2026-08-25" }, { merge: true })); await pg.waitForTimeout(800);
+  ok(await pg.evaluate(() => joursOuvr("2026-06-01", "2026-06-05") === 4 && joursOuvr("2026-08-24", "2026-08-28") === 5), "jour férié ajouté et retiré par les paramètres de paie");
+  await pg.context().close();
 } finally { await br.close(); srv.close(); await env.cleanup(); }
